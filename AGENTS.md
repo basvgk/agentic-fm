@@ -301,10 +301,14 @@ Custom functions fall into three categories:
 2. **Functional code** — general-purpose utility logic with no field references (e.g. `FormatPhone ( phoneNumber )`). Safe to call from any context.
 3. **Solution-specific code** — contain references to fields or table occurrences. Before using one, verify the script will be running on a layout whose base TO supports the referenced fields.
 
-When CONTEXT.json includes a `custom_functions` section, prefer it. Otherwise, check:
+The curated, version-controlled custom function library and index are in `agent/custom_functions/`. Read `agent/custom_functions/INDEX.md` to find functions and metadata. Each new or migrated curated function has a folder containing both its human-readable `.fmfn` source and its FileMaker XML `.xml` clipboard export. Follow `agent/docs/CUSTOM_FUNCTIONS.md` when adding or updating functions; keep both forms and the index in sync.
+
+For the current solution, when CONTEXT.json includes a `custom_functions` section, prefer it. Otherwise, check the curated library first, then the latest solution export:
 
 - `xml_parsed/custom_functions_sanitized/` — human-readable calculation text
 - `xml_parsed/custom_function_calcs/` — XML calculation definitions
+
+`xml_parsed/` is generated export data, not the authoring home for curated functions. Do not edit it.
 
 # Custom menus
 

@@ -1,0 +1,45 @@
+/*
+Function: Trace.Init
+Comment: Creates a Trace object in $_trace
+Purpose: Build or continue the trace object for the current script execution. Creates a new trace with a
+new traceID when called at the root (no valid "trace" key in the script parameter), or continues an
+existing trace (same traceID, own script name appended to scriptPath) when called as a child.
+Returns: JSON object { traceID: string, scriptPath: array of strings }. Also written to $_trace.
+Parameters: none.
+Author: Bas van Genabeek
+Version: 1.3
+Updated: 2026-11-26
+Remarks: Reads Get ( ScriptParameter ) directly, not $_params, so it does not depend on the order in which
+script variables are set. Relies on JSON.IsValid to reject a missing, empty, or malformed incoming
+parameter/trace value, falling back to starting a new trace in that case.
+Changelog:
+- 1.0 (2026-09-11): Initial version.
+- 1.1 (2026-09-11): Added 'timeStartMs'.
+- 1.2 (2026-11-26): Reset 'checkpoints' for each script execution.
+- 1.3 (2026-11-26): Added host timestamp 'timeStart'.
+*/
+Let (
+[
+  ~params = Get ( ScriptParameter ) ;
+  ~incoming = JSONGetElement ( ~params ; "trace" ) ;
+  ~hasTrace = JSON.IsValid ( ~params ) and JSON.IsValid ( ~incoming ) ;
+  ~base = If (
+    ~hasTrace ;
+    ~incoming ;
+    JSONSetElement ( "{}" ; [ "traceID" ; Get ( UUID ) ; JSONString ] )
+  ) ;
+  ~script = JSONSetElement (
+    "" ;
+    [ "name" ; Get ( ScriptName ) ; JSONString ] ;
+    [ "id" ; ObjectScriptID ( Get ( ScriptName ) ; Get ( FileName ) ) ; JSONNumber ]
+  ) ;
+  $_trace = JSONSetElement (
+    ~base ;
+    [ "scriptPath[+]" ; ~script ; JSONRaw ] ;
+    [ "timeStartMs" ; Get ( CurrentTimeUTCMilliseconds ) ; JSONNumber ] ;
+    [ "timeStart" ; Get ( CurrentHostTimestamp ) ; JSONString ] ;
+    [ "checkpoints" ; "[]" ; JSONArray ]
+  )
+];
+  $_trace
+)

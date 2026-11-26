@@ -1,0 +1,26 @@
+/*
+Function: Trace.ScriptEnd ( )
+Comment: Creates a Trace object for logging end of script.
+Purpose: Completes the current trace object with the script end time and environment for execution logging.
+Returns: Completed trace JSON object containing `timeEndMs`, `sessionID`, and `env`; does not modify `$_trace`.
+Parameters: none.
+Author: Bas van Genabeek
+Version: 1.0
+Updated: 2026-11-24
+Remarks: Call at the end of a script and pass the result as the parameter to the PSOS logging call.
+Changelog:
+- 1.0 (2026-11-24): Initial version.
+*/
+Let (
+[
+	~trace = Trace.Get ;
+	~timeEndMs = Get ( CurrentTimeUTCMilliseconds ) ;
+	~env = Environment.Get
+];
+	JSONSetElement (
+		~trace ;
+		[ "timeEndMs" ; ~timeEndMs ; JSONNumber ] ;
+		[ "sessionID" ; $$SESSION.CURRENT.ID ; JSONString ] ;
+		[ "env" ; ~env ; JSONObject ]
+	)
+)

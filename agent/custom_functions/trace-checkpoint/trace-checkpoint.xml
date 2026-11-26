@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <CustomFunction id="245" functionArity="1" visible="True" parametersComment="" parameters="label" comment="Add a labeled elapsed-time checkpoint to the current script trace." name="Trace.Checkpoint">
+    <Calculation><![CDATA[/*
+Function: Trace.Checkpoint ( label )
+Purpose: Add a labeled elapsed-time checkpoint to the current script trace.
+Returns: Updated trace JSON object; also writes the updated trace to $_trace.
+Parameters: label — non-empty description for this timepoint.
+Dependencies: Trace.Init must have initialized $_trace in the current script execution.
+Author: Bas van Genabeek
+Version: 1.0
+Updated: 2026-11-26
+Remarks: Call as Set Variable [ $r ; Trace.Checkpoint ( "label" ) ]. Repeated calls append to
+the `checkpoints` array. Each `ms` value is elapsed milliseconds since `timeStartMs`.
+Invalid trace state, missing or invalid start time, future start time, and blank labels leave
+the trace unchanged. A missing or malformed `checkpoints` value is replaced with an empty array.
+Changelog:
+- 1.0 (2026-11-26): Initial version.
+*/
+Let (
+[
+	~now = Get ( CurrentTimeUTCMilliseconds ) ;
+	~trace = Trace.Get ;
+	~traceType = JSONGetElementType ( ~trace ; "" ) ;
+	~startType = JSONGetElementType ( ~trace ; "timeStartMs" ) ;
+	~start = JSONGetElement ( ~trace ; "timeStartMs" ) ;
+	~label = Trim ( label ) ;
+	~checkpointsType = JSONGetElementType ( ~trace ; "checkpoints" ) ;
+	~valid =
+		~traceType = JSONObject
+		and ~startType = JSONNumber
+		and ~start > 0
+		and ~start ≤ ~now
+		and not IsEmpty ( ~label ) ;
+	~base = Case (
+		~checkpointsType = JSONArray ; ~trace ;
+		JSONSetElement ( ~trace ; "checkpoints" ; "[]" ; JSONArray )
+	) ;
+	~checkpoint = JSONSetElement ( "{}" ;
+		[ "label" ; ~label ; JSONString ] ;
+		[ "ms" ; ~now - ~start ; JSONNumber ]
+	) ;
+	~result = Case (
+		~valid ;
+		JSONSetElement ( ~base ; "checkpoints[+]" ; ~checkpoint ; JSONObject ) ;
+		~trace
+	) ;
+	$_trace = Case (
+		JSONGetElementType ( ~result ; "" ) = JSONObject ; ~result ;
+		~trace
+	)
+];
+	$_trace
+)
+]]></Calculation>
+  </CustomFunction>
+</fmxmlsnippet>

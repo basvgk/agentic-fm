@@ -1,8 +1,12 @@
 # Custom functions
 
-Lijst van CF's in deze map. Volledige implementatie + header (Purpose/Returns/Parameters/Author/Version/
-Updated/Remarks/Changelog) staat in het bijbehorende `.txt`-bestand. Zie
+Lijst van CF's in deze map. Voor de functies met een bijbehorend `.txt`-bestand bevat dat bestand de
+volledige implementatie en header (Purpose/Returns/Parameters/Author/Version/Updated/Remarks/Changelog). Zie
 `../FileMaker Script Error Handling Specification.md` voor het volledige ontwerp.
+
+De canonieke, gepaarde `.fmfn`- en `.xml`-bronbestanden voor `Trace.Init` en `Trace.Get` staan in
+`agent/custom_functions/` (zie `agent/custom_functions/INDEX.md`). Gebruik en wijzig die bestanden voor
+deze twee functies; aparte `.txt`-kopieën worden niet bijgehouden.
 
 ## Actueel (conform de spec)
 
@@ -15,8 +19,9 @@ FMError.SetCompleteError     Legt de native error vast en maakt bij een fout een
 ShortId ( lengthId )         Genereert een kort, leesbaar, willekeurig ID.
 JSON.IsValid ( json )        Is json niet-leeg en geldige JSON? (bestaat live, geen los .txt hier)
 
-Trace.Init                   Bouwt/vervolgt het traceobject; zet $_trace.
-Trace.Get                    Geeft $_trace terug.
+Trace.Init                   Bouwt/vervolgt het traceobject; zet $_trace (bron: `agent/custom_functions/trace-init/`).
+Trace.Get                    Geeft $_trace terug (bron: `agent/custom_functions/trace-get/`).
+Trace.ScriptEnd              Voegt eindtijd, sessie-ID en environment toe aan de trace voor PSOS-logging (bron: `agent/custom_functions/trace-script-end/`).
 
 Environment.Get              Geeft de execution environment terug.
 RecordContext.Get            Geeft de found set/record-context terug.

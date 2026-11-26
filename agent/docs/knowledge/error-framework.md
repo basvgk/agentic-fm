@@ -34,7 +34,7 @@ functions and logger exist when a solution export or context is available.
 
 ```text
 FMError.Set, FMError.Get, FMError.GetCode, FMError.Clear, FMError.SetCompleteError
-Trace.Init, Trace.Get
+Trace.Init, Trace.Get, Trace.ScriptEnd
 Environment.Get, RecordContext.Get
 Error.Make, Error.Get, Error.GetID, Error.GetCode, Error.GetUserMessage
 Param.Make, Param.Payload
@@ -59,7 +59,8 @@ getter. Do not assign or read `$_error`, `$_FMError`, `$_trace`,
 | `FMError.Set` | none | Captures the immediately preceding native error, sets `$_FMError`, and returns its numeric code. Use directly as `If [ FMError.Set ≠ 0 ]`, or call as `$r` and inspect through `FMError.GetCode` or `FMError.Get`. |
 | `FMError.Get`, `FMError.GetCode`, `FMError.Clear` | none | Return the native-error object, its code, or a cleared empty result. |
 | `FMError.SetCompleteError` | code, message, userMessage, context object | Captures the native error and, when its code is non-zero, creates the current script's complete error through `Error.Make`; returns the native code. |
-| `Trace.Init`, `Trace.Get` | none | Start or continue trace from the script parameter, or return it. `Trace.Init` sets internal trace state. |
+| `Trace.Init`, `Trace.Get` | none | Start or continue trace from the script parameter, or return it. `Trace.Init` sets internal trace state and resets per-script `checkpoints`. |
+| `Trace.ScriptEnd` | none | Returns the current trace extended with `timeEndMs`, `sessionID` from `$$SESSION.CURRENT.ID`, and an `Environment.Get` snapshot. Pass its result as the parameter to the PSOS logging call. |
 | `Environment.Get`, `RecordContext.Get` | none | Return a current environment or record/found-set snapshot. |
 | `Error.Make` | code, message, userMessage, context object | Creates the log-ready error, sets internal error state, and returns it. Call as `$r`; read only through the `Error.Get*` accessors. |
 | `Error.Get`, `Error.GetID`, `Error.GetCode`, `Error.GetUserMessage` | none | Return the current script's complete log-ready error, its human-reportable ID, application code, or user-facing message; return an empty value when no error exists. |

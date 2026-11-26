@@ -450,6 +450,8 @@ Trace (sectie 4a)
 Trace.Init                    Bouwt/vervolgt het traceobject: nieuw bij een root-script, overgenomen +
                               aangevuld bij een child-script. Zet $_trace.
 Trace.Get                     Geeft $_trace terug.
+Trace.ScriptEnd               Voegt timeEndMs, sessionID en Environment.Get toe aan de trace; gebruik de
+                              returnwaarde als parameter van de PSOS-call die de scriptuitvoering logt.
 
 Environment / RecordContext (sectie 7/7a)
 ------------------------------------------

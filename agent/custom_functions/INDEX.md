@@ -1,0 +1,44 @@
+# Custom function index
+
+Paths in this index are relative to the repository root. Keep one row per function and keep its metadata aligned with both source files. Use `—` when a field does not apply or is not known.
+
+| Function | Signature | Category | Returns | Dependencies / context | Human-readable source | XML source | Purpose |
+|---|---|---|---|---|---|---|---|
+| `Context` | `Context ( task )` | functional | JSON text | FileMaker Pro 21.0+; current file and layout; `GetTableDDL` | [`filemaker/Context.fmfn`](../../filemaker/Context.fmfn) | [`filemaker/context.xml`](../../filemaker/context.xml) | Builds the scoped context JSON used by Push Context. |
+| `Trace.Init` | `Trace.Init ( )` | functional | Trace JSON object; also sets `$_trace` | `JSON.IsValid`, `ObjectScriptID`; reads the script parameter and current script/file context | [`trace-init/trace-init.fmfn`](trace-init/trace-init.fmfn) | [`trace-init/trace-init.xml`](trace-init/trace-init.xml) | Starts or continues a trace, appends the current script name and ID, records the `timeStartMs` and host `timeStart`, and resets `checkpoints` for this script execution. |
+| `Trace.Get` | `Trace.Get ( )` | functional | Current trace JSON object | `Trace.Init` must have set `$_trace` during the current script execution | [`trace-get/trace-get.fmfn`](trace-get/trace-get.fmfn) | [`trace-get/trace-get.xml`](trace-get/trace-get.xml) | Returns the trace object for the current script execution. |
+| `Trace.Checkpoint` | `Trace.Checkpoint ( label )` | functional | Updated trace JSON object; also sets `$_trace` | `Trace.Init`, `Trace.Get`; current script execution | [`trace-checkpoint/trace-checkpoint.fmfn`](trace-checkpoint/trace-checkpoint.fmfn) | [`trace-checkpoint/trace-checkpoint.xml`](trace-checkpoint/trace-checkpoint.xml) | Appends a labeled elapsed-time checkpoint to the current trace; repeated calls append to `checkpoints`. |
+| `Trace.ScriptEnd` | `Trace.ScriptEnd ( )` | functional | Completed trace JSON object with `timeEndMs`, `sessionID`, and `env` | `Trace.Get`, `Environment.Get`, `$$SESSION.CURRENT.ID`; call at script end and pass result to the PSOS logging call | [`trace-script-end/trace-script-end.fmfn`](trace-script-end/trace-script-end.fmfn) | [`trace-script-end/trace-script-end.xml`](trace-script-end/trace-script-end.xml) | Adds the end timestamp, current session ID, and environment snapshot to the current trace for execution logging. |
+| `Error.GetCode` | `Error.GetCode ( )` | functional | Error code text/value | Error framework functions `Error.Get` | [`filemaker/error-framework/custom-functions/Error.GetCode.txt`](../../filemaker/error-framework/custom-functions/Error.GetCode.txt) | [`filemaker/error-framework/custom-functions/Error.GetCode.xml`](../../filemaker/error-framework/custom-functions/Error.GetCode.xml) | Returns the code from the current framework error object. |
+| `Error.GetID` | `Error.GetID ( )` | functional | Error ID text | Error framework function `Error.Get` | [`filemaker/error-framework/custom-functions/Error.GetID.txt`](../../filemaker/error-framework/custom-functions/Error.GetID.txt) | [`filemaker/error-framework/custom-functions/Error.GetID.xml`](../../filemaker/error-framework/custom-functions/Error.GetID.xml) | Returns the ID from the current framework error object. |
+| `Error.GetUserMessage` | `Error.GetUserMessage ( )` | functional | User-facing message text | Error framework function `Error.Get` | [`filemaker/error-framework/custom-functions/Error.GetUserMessage.txt`](../../filemaker/error-framework/custom-functions/Error.GetUserMessage.txt) | [`filemaker/error-framework/custom-functions/Error.GetUserMessage.xml`](../../filemaker/error-framework/custom-functions/Error.GetUserMessage.xml) | Returns the user-facing message from the current framework error object. |
+
+## Existing error-framework functions with readable sources only
+
+These existing implementations have readable `.txt` files but no corresponding XML file in the repository. The implementation and contracts are documented in [`filemaker/error-framework/custom-functions/README.md`](../../filemaker/error-framework/custom-functions/README.md). `Trace.Init` and `Trace.Get` are excluded here because their paired canonical sources are listed above. Do not treat this legacy gap as the pattern for new functions: new or migrated curated functions must have both formats.
+
+| Function | Signature | Human-readable source | XML source | Purpose |
+|---|---|---|---|---|
+| `FMError.Set` | `FMError.Set ( )` | [`FMError.Set.txt`](../../filemaker/error-framework/custom-functions/FMError.Set.txt) | — | Captures native error state in `$_FMError`. |
+| `FMError.Get` | `FMError.Get ( )` | [`FMError.Get.txt`](../../filemaker/error-framework/custom-functions/FMError.Get.txt) | — | Returns the captured `$_FMError` object. |
+| `FMError.GetCode` | `FMError.GetCode ( )` | [`FMError.GetCode.txt`](../../filemaker/error-framework/custom-functions/FMError.GetCode.txt) | — | Returns the captured FileMaker error code. |
+| `FMError.Clear` | `FMError.Clear ( )` | [`FMError.Clear.txt`](../../filemaker/error-framework/custom-functions/FMError.Clear.txt) | — | Clears the captured native error state. |
+| `FMError.SetCompleteError` | `FMError.SetCompleteError ( )` | [`FMError.SetCompleteError.txt`](../../filemaker/error-framework/custom-functions/FMError.SetCompleteError.txt) | — | Captures native error state and builds a complete error object. |
+| `ShortId` | `ShortId ( lengthId )` | [`ShortId.txt`](../../filemaker/error-framework/custom-functions/ShortId.txt) | — | Generates a short, readable random ID. |
+| `JSON.IsValid` | `JSON.IsValid ( json )` | Live function; no source file | — | Checks that non-empty text contains valid JSON. |
+| `Environment.Get` | `Environment.Get ( )` | [`Environment.Get.txt`](../../filemaker/error-framework/custom-functions/Environment.Get.txt) | — | Returns the execution environment. |
+| `RecordContext.Get` | `RecordContext.Get ( )` | [`RecordContext.Get.txt`](../../filemaker/error-framework/custom-functions/RecordContext.Get.txt) | — | Returns found-set and record context. |
+| `Error.Make` | `Error.Make ( code ; message ; userMessage ; context )` | [`Error.Make.txt`](../../filemaker/error-framework/custom-functions/Error.Make.txt) | — | Builds the log-ready error object and attaches recent child response data. |
+| `Error.Get` | `Error.Get ( )` | [`Error.Get.txt`](../../filemaker/error-framework/custom-functions/Error.Get.txt) | — | Returns the current `$_error` object. |
+| `Param.Make` | `Param.Make ( payload )` | [`Param.Make.txt`](../../filemaker/error-framework/custom-functions/Param.Make.txt) | — | Builds a child parameter envelope containing payload and trace. |
+| `Param.Payload` | `Param.Payload ( )` | [`Param.Payload.txt`](../../filemaker/error-framework/custom-functions/Param.Payload.txt) | — | Returns the business payload from the current script parameter. |
+| `Response.Make` | `Response.Make ( data )` | [`Response.Make.txt`](../../filemaker/error-framework/custom-functions/Response.Make.txt) | — | Builds a child response envelope from data and current error state. |
+| `Response.Capture` | `Response.Capture ( )` | [`Response.Capture.txt`](../../filemaker/error-framework/custom-functions/Response.Capture.txt) | — | Captures the child script result as valid JSON. |
+| `Response.Get` | `Response.Get ( )` | [`Response.Get.txt`](../../filemaker/error-framework/custom-functions/Response.Get.txt) | — | Returns the current child response object. |
+| `Response.IsOK` | `Response.IsOK ( )` | [`Response.IsOK.txt`](../../filemaker/error-framework/custom-functions/Response.IsOK.txt) | — | Reports whether the latest child response succeeded. |
+| `Response.GetData` | `Response.GetData ( )` | [`Response.GetData.txt`](../../filemaker/error-framework/custom-functions/Response.GetData.txt) | — | Returns the data from the latest child response. |
+| `Response.GetError` | `Response.GetError ( )` | [`Response.GetError.txt`](../../filemaker/error-framework/custom-functions/Response.GetError.txt) | — | Returns the error object from the latest child response. |
+| `Response.GetErrorCode` | `Response.GetErrorCode ( )` | [`Response.GetErrorCode.txt`](../../filemaker/error-framework/custom-functions/Response.GetErrorCode.txt) | — | Returns the error code from the latest child response. |
+| `Response.GetErrorMessage` | `Response.GetErrorMessage ( )` | [`Response.GetErrorMessage.txt`](../../filemaker/error-framework/custom-functions/Response.GetErrorMessage.txt) | — | Returns the error message from the latest child response. |
+| `Response.GetErrorUserMessage` | `Response.GetErrorUserMessage ( )` | [`Response.GetErrorUserMessage.txt`](../../filemaker/error-framework/custom-functions/Response.GetErrorUserMessage.txt) | — | Returns the user-facing error message from the latest child response. |
+
