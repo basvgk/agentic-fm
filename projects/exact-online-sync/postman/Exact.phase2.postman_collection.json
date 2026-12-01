@@ -1,0 +1,324 @@
+{
+  "info": {
+    "name": "Exact Online - Phase 2 API verification",
+    "description": "Phase 2 Postman tests for the Exact Online sync. The write guard is off by default. Read requests are safe to run. Do not enable writes until a designated test record in division 2611356 and explicit user approval are in place. Run write requests individually, never with Collection Runner. Record observed results in docs/EXACT_API.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      { "key": "tokenName", "value": "TestPostman", "type": "string" },
+      { "key": "grant_type", "value": "authorization_code", "type": "string" },
+      { "key": "authUrl", "value": "{{base_url}}/api/oauth2/auth", "type": "string" },
+      { "key": "accessTokenUrl", "value": "{{base_url}}/api/oauth2/token", "type": "string" },
+      { "key": "clientId", "value": "{{client_id}}", "type": "string" },
+      { "key": "clientSecret", "value": "{{client_secret}}", "type": "string" },
+      { "key": "redirect_uri", "value": "https://oauth.pstmn.io/v1/browser-callback", "type": "string" },
+      { "key": "scope", "value": "", "type": "string" },
+      { "key": "state", "value": "{{$guid}}", "type": "string" },
+      { "key": "client_authentication", "value": "body", "type": "string" },
+      { "key": "addTokenTo", "value": "header", "type": "string" },
+      { "key": "headerPrefix", "value": "Bearer", "type": "string" },
+      { "key": "useBrowser", "value": true, "type": "boolean" }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const method = pm.request.method.toUpperCase();",
+          "const requestUrl = pm.request.url.toString();",
+          "const isAccountWrite = [\"POST\", \"PUT\"].includes(method) && requestUrl.includes(\"/crm/Accounts\");",
+          "if (isAccountWrite) {",
+          "  const allowed = pm.variables.get(\"write_confirmation\") === \"ALLOW_TEST_WRITES_TO_DIVISION_2611356\";",
+          "  const approved = pm.variables.get(\"test_record_approved\") === \"YES\";",
+          "  const correctDivision = String(pm.variables.get(\"division\")) === \"2611356\";",
+          "  const code = String(pm.variables.get(\"customer_code\") || \"\");",
+          "  if (!allowed || !approved || !correctDivision || !code || code.includes(\"PASTE_\")) {",
+          "    throw new Error(\"Write blocked. Set the documented local write confirmation and designated test record values only after explicit approval.\");",
+          "  }",
+          "  if (method === \"POST\") {",
+          "    const paymentCode = String(pm.variables.get(\"payment_condition_code\") || \"\");",
+          "    const vatCode = String(pm.variables.get(\"sales_vat_code\") || \"\");",
+          "    if (!paymentCode || !vatCode || paymentCode.includes(\"PASTE_\") || vatCode.includes(\"PASTE_\")) throw new Error(\"POST blocked: paste the confirmed payment-condition and sales-VAT codes from the approved FileMaker globals.\");",
+          "    const checkedCode = pm.collectionVariables.get(\"checked_customer_code\");",
+          "    const available = pm.collectionVariables.get(\"code_available\") === \"YES\";",
+          "    if (!available || checkedCode !== code) throw new Error(\"POST blocked: run the all-Accounts code availability request first and confirm it returned a complete, definitive zero-result response for this exact code.\");",
+          "    if (pm.collectionVariables.get(\"post_attempted\") === \"YES\") throw new Error(\"POST blocked: this collection already attempted POST. Reconcile in Exact before any further action; never retry an uncertain POST.\");",
+          "    pm.collectionVariables.set(\"post_attempted\", \"YES\");",
+          "  }",
+          "  if (method === \"PUT\" && !pm.variables.get(\"test_customer_id\")) throw new Error(\"PUT blocked: test_customer_id must contain the verified designated test account GUID.\");",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "base_url", "value": "https://start.exactonline.nl", "type": "string" },
+    { "key": "division", "value": "2611356", "type": "string" },
+    { "key": "client_id", "value": "", "type": "string" },
+    { "key": "client_secret", "value": "", "type": "string" },
+    { "key": "customer_code", "value": "PASTE_DESIGNATED_TEST_CODE", "type": "string" },
+    { "key": "customer_name", "value": "TEST - Exact Online sync validation", "type": "string" },
+    { "key": "updated_name", "value": "TEST - Exact sync - updated", "type": "string" },
+    { "key": "test_customer_id", "value": "", "type": "string" },
+    { "key": "payment_condition_code", "value": "PASTE_CONFIRMED_CODE_FROM_T02_KLANTEN_GLOBAL_FIELD", "type": "string" },
+    { "key": "sales_vat_code", "value": "PASTE_CONFIRMED_CODE_FROM_T02_KLANTEN_GLOBAL_FIELD", "type": "string" },
+    { "key": "write_confirmation", "value": "", "type": "string" },
+    { "key": "test_record_approved", "value": "", "type": "string" },
+    { "key": "refresh_token", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "01 - Current division (diagnostic only)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/current/Me?$select=CurrentDivision",
+        "description": "Read-only diagnostic. The sync target remains the fixed division variable 2611356; never replace it with CurrentDivision."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const result = Array.isArray(body.d?.results) ? body.d.results[0] : body.d; pm.test(\"CurrentDivision is present for diagnostics\", function () { pm.expect(Number.isInteger(result?.CurrentDivision)).to.be.true; }); pm.test(\"fixed sync division remains 2611356\", function () { pm.expect(String(pm.variables.get(\"division\"))).to.eql(\"2611356\"); }); }"
+      ] } }]
+    },
+    {
+      "name": "02 - Find code across all Accounts (required before create)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts?$select=ID,Code,Name,IsSales,Status&$filter=trim(Code) eq '{{customer_code}}'&$top=5",
+        "description": "Candidate sync lookup with no IsSales filter. This call is still unverified. Use only a designated test code. POST stays blocked unless this response is complete and has zero results for the exact current code. For codes containing apostrophes, OData escaping must be tested separately."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.collectionVariables.unset(\"code_available\");",
+        "pm.collectionVariables.set(\"checked_customer_code\", String(pm.variables.get(\"customer_code\") || \"\"));",
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) {",
+        "  const body = pm.response.json(); const d = body?.d; const results = Array.isArray(d?.results) ? d.results : (Array.isArray(d) ? d : null);",
+        "  const next = d?.__next || body?.[\"@odata.nextLink\"] || d?.[\"@odata.nextLink\"];",
+        "  const complete = !next; const count = Array.isArray(results) ? results.length : -1;",
+        "  pm.test(\"Code lookup response is complete (matches=\" + count + \")\", function () { pm.expect(results).to.be.an(\"array\"); pm.expect(complete).to.eql(true); });",
+        "  if (Array.isArray(results) && count === 0 && complete) pm.collectionVariables.set(\"code_available\", \"YES\"); else pm.collectionVariables.set(\"code_available\", \"NO\");",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "03 - Validate fixed GLAccountSales GUID (candidate read)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/financial/GLAccounts?$select=ID,Code,Description&$filter=ID eq guid'f3adc253-74b3-4849-8901-5032c2c6c0d5'&$top=5",
+        "description": "Read-only validation for the approved fixed GLAccountSales GUID. The reported response envelope has d as an array; the assertion accepts both d arrays and d.results. Re-import the updated collection and rerun this request to confirm the assertion passes."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const results = Array.isArray(d?.results) ? d.results : (Array.isArray(d) ? d : null); const guid = \"f3adc253-74b3-4849-8901-5032c2c6c0d5\".toLowerCase(); const matches = Array.isArray(results) ? results.filter(x => String(x.ID || \"\").toLowerCase() === guid) : []; pm.test(\"Fixed GLAccountSales GUID has exactly one match (count=\" + matches.length + \")\", function () { pm.expect(results).to.be.an(\"array\"); pm.expect(matches.length).to.eql(1); }); }"
+      ] } }]
+    },
+    {
+      "name": "04 - Create designated test account (gated; one attempt only)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Prefer", "value": "return=representation" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Code\": \"{{customer_code}}\",\n  \"Name\": \"{{customer_name}}\",\n  \"AddressLine1\": \"TEST ADDRESS\",\n  \"Postcode\": \"TEST00\",\n  \"City\": \"TEST CITY\",\n  \"Status\": \"C\",\n  \"IsSales\": true,\n  \"PaymentConditionSales\": \"{{payment_condition_code}}\",\n  \"GLAccountSales\": \"f3adc253-74b3-4849-8901-5032c2c6c0d5\",\n  \"SalesVATCode\": \"{{sales_vat_code}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts",
+        "description": "WRITE. Collection guard requires explicit local opt-in, approved test record, division 2611356, and a completed zero-result code check for this exact code. Run once manually. If response/outcome is uncertain, do not repeat; reconcile first. This body is a test fixture proposal and has not been verified."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"POST returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+        "let id = \"\"; if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.text()) { try { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); id = String(result?.ID || result?.id || \"\"); if (id) pm.collectionVariables.set(\"test_customer_id\", id); } catch (e) {} }",
+        "pm.test(\"POST response contains GUID: \" + (id ? \"yes\" : \"no\"), function () { pm.expect(id).to.be.a(\"string\").and.not.empty; });"
+      ] } }]
+    },
+    {
+      "name": "05 - GET designated account by GUID (verify create)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. Paste the Exact GUID returned by POST into test_customer_id if Postman could not extract it. Compare actual Code exactly (preserving leading zeroes), then inspect all mapped values. A different code is a failure/block, even with HTTP 2xx."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const id = String(result?.ID || result?.id || \"\"); const actualCode = String(result?.Code ?? \"<missing>\"); const normalizedCode = actualCode.replace(/^ +/, \"\"); const fields = [\"AddressLine1\", \"Postcode\", \"City\", \"Status\", \"IsSales\", \"PaymentConditionSales\", \"GLAccountSales\", \"SalesVATCode\"]; const baseline = {}; fields.forEach(k => baseline[k] = result?.[k]); pm.collectionVariables.set(\"before_managed_fields\", JSON.stringify(baseline)); pm.test(\"GET Code matches with confirmed Exact left padding (length=\" + actualCode.length + \")\", function () { pm.expect(id.toLowerCase()).to.eql(String(pm.variables.get(\"test_customer_id\")).toLowerCase()); pm.expect(actualCode.length).to.eql(18); pm.expect(normalizedCode).to.eql(String(pm.variables.get(\"customer_code\"))); }); const expected = { Name: String(pm.variables.get(\"customer_name\")), AddressLine1: \"TEST ADDRESS\", Postcode: \"TEST00\", City: \"TEST CITY\", Status: \"C\", IsSales: true, PaymentConditionSales: String(pm.variables.get(\"payment_condition_code\")), GLAccountSales: \"f3adc253-74b3-4849-8901-5032c2c6c0d5\", SalesVATCode: String(pm.variables.get(\"sales_vat_code\")) }; const mismatches = Object.keys(expected).filter(k => k === \"GLAccountSales\" ? String(result?.[k] || \"\").toLowerCase() !== expected[k].toLowerCase() : result?.[k] !== expected[k]); pm.test(\"Created account matches all mapped test values (mismatches=\" + mismatches.length + \")\", function () { pm.expect(mismatches).to.eql([]); }); pm.test(\"GET includes all fields needed for partial PUT comparison\", function () { pm.expect(fields.every(k => Object.prototype.hasOwnProperty.call(result, k))).to.eql(true); }); if (id) pm.collectionVariables.set(\"test_customer_id\", id); }"
+      ] } }]
+    },
+    {
+      "name": "06 - PUT one managed field (gated)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Name\": \"{{updated_name}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Requires local write opt-in and a verified designated account GUID. Before running, record GET values; this single-field update tests partial PUT semantics. Verify afterward with request 07."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"PUT returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+      ] } }]
+    },
+    {
+      "name": "07 - GET account after one-field PUT",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. Confirm Name changed and every omitted field matches the before-state recorded before request 06."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const fields = [\"AddressLine1\", \"Postcode\", \"City\", \"IsSales\", \"PaymentConditionSales\", \"GLAccountSales\", \"SalesVATCode\"]; const before = JSON.parse(pm.collectionVariables.get(\"before_managed_fields\") || \"{}\"); const unchanged = fields.every(k => JSON.stringify(result?.[k]) === JSON.stringify(before[k])); pm.test(\"PUT changed Name to requested value\", function () { pm.expect(result?.Name).to.eql(String(pm.variables.get(\"updated_name\"))); }); pm.test(\"Fields omitted from PUT stayed unchanged\", function () { pm.expect(unchanged).to.eql(true); }); }"
+      ] } }]
+    },
+    {
+      "name": "06A - PUT Status C and IsSales true (repair test)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Status\": \"C\",\n  \"IsSales\": true\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Targeted repair test after POST sent IsSales=true but omitted Status and the created account was not a Sales relation. Tests the proposed pair Status=C and IsSales=true against the same designated test account, then run 06B."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"PUT Status C and IsSales true returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+      ] } }]
+    },
+    {
+      "name": "06B - GET account after Sales relation repair test",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification for the targeted Status=C and IsSales=true PUT. If either value fails, stop and report the failed assertion; do not add guessed fields."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const actualStatus = result?.Status; const actualIsSales = result?.IsSales; pm.test(\"Status is C after targeted PUT (actual=\" + JSON.stringify(actualStatus) + \")\", function () { pm.expect(actualStatus).to.eql(\"C\"); }); pm.test(\"IsSales is true after targeted PUT (actual=\" + JSON.stringify(actualIsSales) + \")\", function () { pm.expect(actualIsSales).to.eql(true); }); }"
+      ] } }]
+    },
+    {
+      "name": "08 - PUT empty string for Name (gated; destructive to test value)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Name\": \"\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Tests empty-string behavior for Name only. Record the before-value and restore it with request 11 after verification. Repeat the omit/empty/null matrix for other mapped optional fields only as separate documented tests."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"PUT HTTP status recorded\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+      ] } }]
+    },
+    {
+      "name": "09 - GET Name after empty-string PUT",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. Inspect actual Name to determine whether empty string cleared, preserved, or transformed the value. Record observed result; do not infer null semantics from this test."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const name = result?.Name; pm.test(\"Name is empty after empty-string PUT (actual=\" + JSON.stringify(name) + \")\", function () { pm.expect(name).to.eql(\"\"); }); }"
+      ] } }]
+    },
+    {
+      "name": "10 - PUT null for Name (gated; destructive to test value)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Name\": null\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Tests null behavior for Name only. Run only after recording current value and completing the empty-string observation. Restore using request 11."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"PUT returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+      ] } }]
+    },
+    {
+      "name": "11 - GET Name after null PUT",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. The passing test name includes the returned Name value; a null, empty string, unchanged value, or missing property therefore remains distinguishable."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const name = result?.Name; pm.test(\"Name is JSON null after null PUT (actual=\" + JSON.stringify(name) + \")\", function () { pm.expect(name).to.eql(null); }); }"
+      ] } }]
+    },
+    {
+      "name": "12 - Restore designated account Name (gated)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"Name\": \"{{customer_name}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Restore the designated account Name to customer_name after the update/clearing tests. This phase 2 flow creates the account with that same test name. Verify restoration with request 13."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"PUT returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+      ] } }]
+    },
+    {
+      "name": "13 - GET Name after restore",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. Confirms the controlled test value is restored."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+        "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); pm.test(\"Name restored to designated test value\", function () { pm.expect(result?.Name).to.eql(String(pm.variables.get(\"customer_name\"))); }); }"
+      ] } }]
+    },
+    {
+      "name": "14 - Refresh token (manual one-at-a-time test)",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }, { "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "grant_type", "value": "refresh_token", "type": "text" },
+          { "key": "refresh_token", "value": "{{refresh_token}}", "type": "text" },
+          { "key": "client_id", "value": "{{client_id}}", "type": "text" },
+          { "key": "client_secret", "value": "{{client_secret}}", "type": "text" }
+        ] },
+        "url": "{{base_url}}/api/oauth2/token",
+        "description": "OAuth refresh test. Use a dedicated test authorization. Never paste production tokens into a shared/exported environment. Capture whether a new refresh token is returned and securely replace the local value if it rotates."
+      },
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "const refreshToken = String(pm.variables.get(\"refresh_token\") || \"\");",
+          "if (!refreshToken || refreshToken.includes(\"PASTE_\")) throw new Error(\"Refresh request not sent: paste the OAuth refresh token into the selected environment variable refresh_token.\");"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "let body = {}; try { body = pm.response.json(); } catch (error) { body = {}; } const earlyRefresh = body.error === \"access_denied\" && String(body.error_description || \"\").includes(\"access_token not expired\"); const refreshed = pm.response.code === 200; pm.test(\"Recognized refresh outcome\", function () { pm.expect(refreshed || earlyRefresh).to.eql(true); }); if (earlyRefresh) pm.test(\"Early refresh correctly rejected because access token is still valid\", function () { pm.expect(body.error).to.eql(\"access_denied\"); }); if (refreshed) { const accessToken = String(body.access_token || \"\"); const nextRefreshToken = String(body.refresh_token || \"\"); pm.test(\"Refresh returned a non-empty access_token\", function () { pm.expect(accessToken).not.to.eql(\"\"); }); pm.test(\"Refresh response contains a new refresh_token\", function () { pm.expect(nextRefreshToken).not.to.eql(\"\"); }); if (nextRefreshToken) pm.environment.set(\"refresh_token\", nextRefreshToken); }"
+        ] } }
+      ]
+    }
+  ]
+}
