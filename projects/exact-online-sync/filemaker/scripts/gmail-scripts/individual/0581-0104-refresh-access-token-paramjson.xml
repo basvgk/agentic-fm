@@ -1,0 +1,813 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<fmxmlsnippet type="FMObjectList">
+  <Script includeInMenu="False" SiriShortcutVisible="False" runFullAccess="False" id="581" name="(0104) Refresh Access Token ( paramJSON )">
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>########################################################################################################</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>	Purpose:</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			VERNIEUWEN VAN GOOGLE ACCESS TOKEN</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>	Returns (JSON):</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			error.code[JSONNumber]	0		Geen fout</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			error.code[JSONNumber]	10		Parameter error: Invalid JSON</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			error.code[JSONNumber]	11		Ophalen refresh token mislukt</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			error.code[JSONNumber]	12		Ophalen refresh token mislukt: Error in CURL response from Google</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			error.code[JSONNumber]	13		CURL error</Text>
+    </Step>
+    <Step enable="False" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			parameter[JSONtype]		Waarde	Omschijving</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>	Parameters (JSON):</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>		Required</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			accountName[string]		which google account to check for</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>########################################################################################################</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>PROTOTYPE (keep commented!)</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> JSON</Text>
+    </Step>
+    <Step enable="False" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetElement ( "" ; [
+
+"accountName"; "variableValue"; JSONString
+
+]
+)</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$subscriptParameter</Name>
+    </Step>
+    <Step enable="False" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$subscriptParameter</Calculation>
+      <Script id="581" name="(0104) Refresh Access Token ( paramJSON )" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"{}"</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$return</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorCode</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorDialogMessage</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorDialogTitle</Name>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"https://www.googleapis.com/oauth2/v4/token"</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$endpoint</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"--header \"Content-Type: application/json\""</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$curlHeaders</Name>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text># # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # </Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>  Parameters as JSON</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text># # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # </Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>Get ( ScriptParameter )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$scriptparameters</Name>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>JSON.IsValid ( $scriptparameters )</Calculation>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONGetElement ( $scriptparameters ; "accountName" )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$accountName</Name>
+    </Step>
+    <Step enable="True" id="69" name="Else">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>10</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorCode</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"Parameter error: Invalid JSON. Parameters: '"&amp;$scriptparameters&amp;"'"</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetError ( $return ; $errorCode ; $errorMessage )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$return</Name>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation># ( "error" ; ErrorApp ( $errorCode ; $errorMessage ) &amp; LogData ( 1 ) )
+&amp; # ( "dialog" ; False )
+&amp; # ( "capture" ; True )
+&amp; # ( "halt" ; False )</Calculation>
+      <Script id="371" name="[0700] Handle Error ( error ; dialog ; capture ; halt )" />
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$return</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text># # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # </Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>  MAIN SCRIPT</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text># # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # </Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> REFRESH DMV REFRESH_TOKEN</Text>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not JSON.IsValid ( $accountName )</Calculation>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;
+  "refresh_token"
+ )</Calculation>
+      <Script id="640" name="[0106] Get GOOGLE.AUTH.JSON value ( accountName ; type )" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>Get ( ScriptResult )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$refreshToken</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>IsEmpty ( $refreshToken )</Calculation>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>11</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorCode</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"Ophalen access_token mislukt voor accountName " &amp; $accountName</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetError ( $return ; $errorCode ; $errorMessage )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$return</Name>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation># ( "error" ; ErrorApp ( $errorCode ; $errorMessage ) &amp; LogData ( 1 ) )
+&amp; # ( "dialog" ; False )
+&amp; # ( "capture" ; True )
+&amp; # ( "halt" ; False )</Calculation>
+      <Script id="371" name="[0700] Handle Error ( error ; dialog ; capture ; halt )" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not DialogIsDisabled</Calculation>
+    </Step>
+    <Step enable="True" id="87" name="Show Custom Dialog">
+      <DisableStepCollapsed state="False" />
+      <Title>
+        <Calculation>"Fout"</Calculation>
+      </Title>
+      <Message>
+        <Calculation>"Vernieuwen access_token mislukt. Log opnieuw in bij google voor de volgende account:¶"
+&amp; $accountName</Calculation>
+      </Message>
+      <AutoCloseTimer HasTimer="False" />
+      <Buttons>
+        <Button CommitState="True">
+          <Calculation>"OK"</Calculation>
+        </Button>
+        <Button CommitState="False" />
+        <Button CommitState="False" />
+      </Buttons>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$return</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetElement ( "{}" ;
+	[ "refreshToken" ; $refreshToken ; JSONString ];
+	[ "client_id" ; GoogleClientID ; JSONString ];
+	[ "client_secret" ; GoogleClientSecret ; JSONString ];
+	[ "grant_type" ; "refresh_token" ; JSONString ]
+)
+
+/*
+FileMaker's curl allows you to supply values as either
+&lt;name=content&gt; or &lt;name=@$[$]fmvariable&gt;
+*/</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$data</Name>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="86" name="Set Error Capture">
+      <Set state="True" />
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$curlResult</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"--request POST"
+&amp; " " &amp; $curlHeaders
+&amp; " --data " &amp; Quote ( $data )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$curlOptions</Name>
+    </Step>
+    <Step enable="True" id="160" name="Insert from URL">
+      <NoInteract state="True" />
+      <DontEncodeURL state="False" />
+      <SelectAll state="True" />
+      <DisableStepCollapsed state="False" />
+      <VerifySSLCertificates state="True" />
+      <CURLOptions>
+        <Calculation>$curlOptions</Calculation>
+      </CURLOptions>
+      <Calculation>$endpoint</Calculation>
+      <Text />
+      <Field>$curlResult</Field>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>Get ( LastError )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$error</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>$error</Calculation>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>13</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorCode</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>$error = 1627</Calculation>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Handle authentication error.</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation> "CURL authentication error (FMP error " &amp; $error &amp; "):"
+	&amp; "¶CURL uri: " &amp; $endpoint
+	&amp; "¶CURL options: " &amp; $curlOptions
+	&amp; "¶CURL result: " &amp; $curlResult</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="69" name="Else">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Other error.</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"Insert from URL error (FMP error " &amp; $error &amp; "):"
+	&amp; "¶CURL uri: " &amp; $endpoint
+	&amp; "¶CURL options: " &amp; $curlOptions
+	&amp; "¶result: " &amp; $curlResult</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetError ( $return ; $errorCode ; $errorMessage )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$return</Name>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation># ( "error" ; ErrorApp ( $errorCode ; $errorMessage ) &amp; LogData ( 1 ) )
+&amp; # ( "dialog" ; False )
+&amp; # ( "capture" ; True )
+&amp; # ( "halt" ; False )</Calculation>
+      <Script id="371" name="[0700] Handle Error ( error ; dialog ; capture ; halt )" />
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$return</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>PatternCount ( JSONListKeys ( $curlResult ; "." ) &amp; ¶ ; "error¶" ) &gt; 0 // make sure to look exactly for the json error value with a return.</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$error</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>$error or not JSON.IsValid ( $curlResult )</Calculation>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>Handle error here</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>Oude refresh token verwijderen.</Text>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;  	//"account1@example.invalid" or "account2@example.invalid"
+  "access_token";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+  ""
+)</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;  	//"account1@example.invalid" or "account2@example.invalid"
+  "refresh_token";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+  ""
+)</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>12</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorCode</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"Vernieuwen access_token mislukt voor accountName " &amp; $accountName &amp; ¶
+&amp; "CURL result:¶"
+&amp; $curlResult</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$errorMessage</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetError ( $return ; $errorCode ; $errorMessage )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$return</Name>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation># ( "error" ; ErrorApp ( $errorCode ; $errorMessage ) &amp; LogData ( 1 ) )
+&amp; # ( "dialog" ; False )
+&amp; # ( "capture" ; True )
+&amp; # ( "halt" ; False )</Calculation>
+      <Script id="371" name="[0700] Handle Error ( error ; dialog ; capture ; halt )" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not DialogIsDisabled</Calculation>
+    </Step>
+    <Step enable="True" id="87" name="Show Custom Dialog">
+      <DisableStepCollapsed state="False" />
+      <Title>
+        <Calculation>"Fout"</Calculation>
+      </Title>
+      <Message>
+        <Calculation>"Vernieuwen access_token mislukt. Log opnieuw in bij google voor de volgende account:¶"
+&amp; $accountName</Calculation>
+      </Message>
+      <AutoCloseTimer HasTimer="False" />
+      <Buttons>
+        <Button CommitState="True">
+          <Calculation>"OK"</Calculation>
+        </Button>
+        <Button CommitState="False" />
+        <Button CommitState="False" />
+      </Buttons>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$return</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Update access token and other variables.</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Save 'access token'</Text>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;  	//"account1@example.invalid" or "account2@example.invalid"
+  "access_token";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+  JSONGetElement ( $curlResult ; "access_token" )
+)</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Save 'refresh token'</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONGetElement ( $curlResult ; "refresh_token" )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$refresh_token</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not IsEmpty ( $refresh_token )</Calculation>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;  	//"account1@example.invalid" or "account2@example.invalid"
+  "refresh_token";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+   $refresh_token
+)</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> Save 'access token expiration'</Text>
+    </Step>
+    <Step enable="True" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  $accountName;  	//"account1@example.invalid" or "account2@example.invalid"
+  "access_token_expiration";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+   Get ( CurrentTimestamp ) + JSONGetElement ( $curlResult ; "expires_in" )
+)</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text> ALLES OK</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$$URL</Name>
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>$return</Calculation>
+    </Step>
+  </Script>
+</fmxmlsnippet>

@@ -1,0 +1,412 @@
+{
+  "info": {
+    "name": "Exact Online - Phase 2 final payload checks",
+    "description": "Supplemental, manually-run Postman checks that close the final Phase 2 gate: the complete managed PUT payload and a create with empty optional address fields. Uses the existing Phase 2 local environment. All writes target division 2611356 and are guarded. Never run with Collection Runner. The empty-field POST creates a second Exact test account that remains in Exact; its response representation is asserted directly, with no follow-up GET.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "tokenName",
+        "value": "TestPostman",
+        "type": "string"
+      },
+      {
+        "key": "grant_type",
+        "value": "authorization_code",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{base_url}}/api/oauth2/auth",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{base_url}}/api/oauth2/token",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{client_id}}",
+        "type": "string"
+      },
+      {
+        "key": "clientSecret",
+        "value": "{{client_secret}}",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/browser-callback",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "",
+        "type": "string"
+      },
+      {
+        "key": "state",
+        "value": "{{$guid}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      },
+      {
+        "key": "headerPrefix",
+        "value": "Bearer",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const method = pm.request.method.toUpperCase();",
+          "const requestUrl = pm.request.url.toString();",
+          "const isAccountWrite = [\"POST\", \"PUT\"].includes(method) && requestUrl.includes(\"/crm/Accounts\");",
+          "if (isAccountWrite) {",
+          "const allowed = pm.variables.get(\"write_confirmation\") === \"ALLOW_TEST_WRITES_TO_DIVISION_2611356\";",
+          "const approved = pm.variables.get(\"test_record_approved\") === \"YES\";",
+          "const correctDivision = String(pm.variables.get(\"division\")) === \"2611356\";",
+          "if (!allowed || !approved || !correctDivision) throw new Error(\"Write blocked. Confirm the designated test record, division 2611356, and the documented local write approval first.\");",
+          "if (method === \"PUT\") {",
+          "  const id = String(pm.variables.get(\"test_customer_id\") || \"\"); const code = String(pm.variables.get(\"customer_code\") || \"\");",
+          "  if (!id || !code || code.includes(\"PASTE_\")) throw new Error(\"PUT blocked: the Phase 2 environment must contain the verified test_customer_id and its customer_code.\");",
+          "}",
+          "if (method === \"POST\") {",
+          "  const code = String(pm.collectionVariables.get(\"empty_optional_customer_code\") || \"\");",
+          "  const separatelyApproved = pm.collectionVariables.get(\"approve_empty_optional_test_create\") === \"YES\";",
+          "  const paymentCode = String(pm.variables.get(\"payment_condition_code\") || \"\"); const vatCode = String(pm.variables.get(\"sales_vat_code\") || \"\");",
+          "  const checkedCode = pm.collectionVariables.get(\"checked_empty_optional_code\"); const available = pm.collectionVariables.get(\"empty_optional_code_available\") === \"YES\";",
+          "  if (!separatelyApproved) throw new Error(\"POST blocked: explicitly approve this additional test-account creation in the collection variable approve_empty_optional_test_create.\");",
+          "  if (!code || code.includes(\"PASTE_\") || code.includes(\"'\")) throw new Error(\"POST blocked: set a reserved, simple second test code with no apostrophe.\");",
+          "  if (!paymentCode || !vatCode || paymentCode.includes(\"PASTE_\") || vatCode.includes(\"PASTE_\")) throw new Error(\"POST blocked: confirm the local payment-condition and sales-VAT codes first.\");",
+          "  if (!available || checkedCode !== code) throw new Error(\"POST blocked: FP-06 must return a complete zero-result lookup for this exact second test code.\");",
+          "  if (pm.collectionVariables.get(\"empty_optional_post_attempted\") === \"YES\") throw new Error(\"POST blocked: this collection already attempted the create. Reconcile in Exact; never reset this guard to retry an uncertain POST.\");",
+          "  pm.collectionVariables.set(\"empty_optional_post_attempted\", \"YES\");",
+          "}",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "updated_name",
+      "value": "TEST - Exact sync - full mapped update",
+      "type": "string"
+    },
+    {
+      "key": "empty_optional_customer_code",
+      "value": "PASTE_RESERVED_SECOND_TEST_CODE",
+      "type": "string"
+    },
+    {
+      "key": "approve_empty_optional_test_create",
+      "value": "NO",
+      "type": "string"
+    },
+    {
+      "key": "checked_empty_optional_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "empty_optional_code_available",
+      "value": "NO",
+      "type": "string"
+    },
+    {
+      "key": "empty_optional_post_attempted",
+      "value": "NO",
+      "type": "string"
+    },
+    {
+      "key": "empty_optional_customer_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "FP-01 - GET designated account before full PUT",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only prerequisite. Confirm this is the existing designated Phase 2 test account before changing it."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body));",
+              "  const id = String(result?.ID || result?.id || \"\"); const actualCode = String(result?.Code ?? \"\");",
+              "  pm.test(\"Returned GUID is the designated test account\", function () { pm.expect(id.toLowerCase()).to.eql(String(pm.variables.get(\"test_customer_id\")).toLowerCase()); });",
+              "  pm.test(\"Returned Code is the designated test code\", function () { pm.expect(actualCode.replace(/^ +/, \"\")).to.eql(String(pm.variables.get(\"customer_code\"))); });",
+              "  pm.test(\"Name is present before update\", function () { pm.expect(String(result?.Name || \"\").length).to.be.greaterThan(0); }); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-02 - PUT the full mapped update payload (gated)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Name\": \"{{updated_name}}\",\n  \"AddressLine1\": \"TEST ADDRESS - FULL PUT\",\n  \"Postcode\": \"TEST01\",\n  \"City\": \"TEST CITY - FULL PUT\",\n  \"IsSales\": true,\n  \"PaymentConditionSales\": \"{{payment_condition_code}}\",\n  \"GLAccountSales\": \"f3adc253-74b3-4849-8901-5032c2c6c0d5\",\n  \"SalesVATCode\": \"{{sales_vat_code}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Sends every mapped update field in one PUT. Code and create-only Status are intentionally omitted. Run only on the designated Phase 2 test account."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"PUT returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-03 - GET and verify the full mapped PUT",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification. Confirm the Exact code, all update fields, and unchanged create-only Status."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body));",
+              "  const actualCode = String(result?.Code ?? \"\");",
+              "  const expected = { Name:String(pm.variables.get(\"updated_name\")), AddressLine1:\"TEST ADDRESS - FULL PUT\", Postcode:\"TEST01\", City:\"TEST CITY - FULL PUT\", IsSales:true, PaymentConditionSales:String(pm.variables.get(\"payment_condition_code\")), GLAccountSales:\"f3adc253-74b3-4849-8901-5032c2c6c0d5\", SalesVATCode:String(pm.variables.get(\"sales_vat_code\")), Status:\"C\" };",
+              "  const mismatches = Object.keys(expected).filter(k => k === \"GLAccountSales\" ? String(result?.[k] || \"\").toLowerCase() !== expected[k].toLowerCase() : (k === \"SalesVATCode\" ? String(result?.[k] ?? \"\").trim() !== expected[k].trim() : result?.[k] !== expected[k]));",
+              "  pm.test(\"GUID and CRM Code still identify the same account\", function () { pm.expect(String(result?.ID || result?.id || \"\").toLowerCase()).to.eql(String(pm.variables.get(\"test_customer_id\")).toLowerCase()); pm.expect(actualCode.replace(/^ +/, \"\")).to.eql(String(pm.variables.get(\"customer_code\"))); });",
+              "  pm.test(\"Every mapped update field and create-only Status match (mismatches=\" + mismatches.length + \")\", function () { pm.expect(mismatches).to.eql([]); }); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-04 - Restore designated account to the Phase 2 test fixture (gated)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Name\": \"{{customer_name}}\",\n  \"AddressLine1\": \"TEST ADDRESS\",\n  \"Postcode\": \"TEST00\",\n  \"City\": \"TEST CITY\",\n  \"IsSales\": true,\n  \"PaymentConditionSales\": \"{{payment_condition_code}}\",\n  \"GLAccountSales\": \"f3adc253-74b3-4849-8901-5032c2c6c0d5\",\n  \"SalesVATCode\": \"{{sales_vat_code}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "WRITE. Restore the existing designated test account to the Phase 2 fixture values after FP-02."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Restore PUT returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-05 - GET and verify restoration",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts(guid'{{test_customer_id}}')",
+        "description": "Read-only verification that the designated account is back to the known Phase 2 fixture."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); const actualCode = String(result?.Code ?? \"\");",
+              "  const expected = { Name:String(pm.variables.get(\"customer_name\")), AddressLine1:\"TEST ADDRESS\", Postcode:\"TEST00\", City:\"TEST CITY\", IsSales:true, PaymentConditionSales:String(pm.variables.get(\"payment_condition_code\")), GLAccountSales:\"f3adc253-74b3-4849-8901-5032c2c6c0d5\", SalesVATCode:String(pm.variables.get(\"sales_vat_code\")), Status:\"C\" };",
+              "  const mismatches = Object.keys(expected).filter(k => k === \"GLAccountSales\" ? String(result?.[k] || \"\").toLowerCase() !== expected[k].toLowerCase() : (k === \"SalesVATCode\" ? String(result?.[k] ?? \"\").trim() !== expected[k].trim() : result?.[k] !== expected[k]));",
+              "  pm.test(\"GUID and customer code still match\", function () { pm.expect(String(result?.ID || result?.id || \"\").toLowerCase()).to.eql(String(pm.variables.get(\"test_customer_id\")).toLowerCase()); pm.expect(actualCode.replace(/^ +/, \"\")).to.eql(String(pm.variables.get(\"customer_code\"))); });",
+              "  pm.test(\"All Phase 2 fixture values are restored (mismatches=\" + mismatches.length + \")\", function () { pm.expect(mismatches).to.eql([]); }); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-06 - Check second test code across all Accounts",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts?$select=ID,Code&$filter=trim(Code) eq '{{empty_optional_customer_code}}'&$top=5",
+        "description": "Read-only prerequisite for the second test create. Searches all Accounts with no IsSales filter. A complete zero-result response is required."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const code = String(pm.collectionVariables.get(\"empty_optional_customer_code\") || \"\");",
+              "if (!code || code.includes(\"PASTE_\") || code.includes(\"'\")) throw new Error(\"Set a reserved second test code with no apostrophe in this collection before checking availability.\");",
+              "if (String(pm.variables.get(\"division\")) !== \"2611356\") throw new Error(\"Code lookup blocked: division must remain 2611356.\");"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); }); let complete = false; let matches = [];",
+              "if (pm.response.code === 200) { const body = pm.response.json(); const d = body?.d; const rows = Array.isArray(d?.results) ? d.results : (Array.isArray(d) ? d : null); const next = body?.__next || d?.__next || body?.nextPageUri || d?.nextPageUri || \"\"; complete = Array.isArray(rows) && !next;",
+              "  const code = String(pm.collectionVariables.get(\"empty_optional_customer_code\") || \"\"); matches = Array.isArray(rows) ? rows.filter(x => String(x?.Code || \"\").replace(/^ +/, \"\") === code) : []; }",
+              "const checkedCode = String(pm.collectionVariables.get(\"empty_optional_customer_code\") || \"\"); pm.collectionVariables.set(\"checked_empty_optional_code\", checkedCode); pm.collectionVariables.set(\"empty_optional_code_available\", complete && matches.length === 0 ? \"YES\" : \"NO\");",
+              "pm.test(\"Lookup returned a complete, unpaginated array\", function () { pm.expect(complete).to.eql(true); });",
+              "pm.test(\"Second test code has zero matches across Accounts (count=\" + matches.length + \")\", function () { pm.expect(complete && matches.length === 0).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FP-07 - Create second test account with empty optional fields (gated; one attempt)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Code\": \"{{empty_optional_customer_code}}\",\n  \"Name\": \"TEST - Exact sync - empty optional fields\",\n  \"AddressLine1\": \"\",\n  \"Postcode\": \"\",\n  \"City\": \"\",\n  \"Status\": \"C\",\n  \"IsSales\": true,\n  \"PaymentConditionSales\": \"{{payment_condition_code}}\",\n  \"GLAccountSales\": \"f3adc253-74b3-4849-8901-5032c2c6c0d5\",\n  \"SalesVATCode\": \"{{sales_vat_code}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/api/v1/{{division}}/crm/Accounts",
+        "description": "WRITE. Creates a second, persistent Exact test account with AddressLine1, Postcode, and City set to empty strings. The write guard requires separate approval, a reserved code, and FP-06's definitive zero-result check. The response representation verifies the GUID, code, and set values, so no follow-up GET is needed for a passing test. Do not retry an uncertain POST."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"POST returned HTTP 2xx (status=\" + pm.response.code + \")\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+              "let result = null; let id = \"\"; if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.text()) { try { const body = pm.response.json(); const d = body?.d; result = Array.isArray(d?.results) ? d.results[0] : (Array.isArray(d) ? d[0] : (d || body)); id = String(result?.ID || result?.id || \"\"); } catch (e) {} }",
+              "if (id) pm.collectionVariables.set(\"empty_optional_customer_id\", id);",
+              "pm.test(\"POST response contains the created GUID: \" + (id ? \"yes\" : \"no\"), function () { pm.expect(id).to.be.a(\"string\").and.not.empty; });",
+              "if (result) { const actualCode = String(result?.Code ?? \"\"); const expectedCode = String(pm.collectionVariables.get(\"empty_optional_customer_code\") || \"\");",
+              "  pm.test(\"POST response preserves the intended customer code\", function () { pm.expect(actualCode.replace(/^ +/, \"\")).to.eql(expectedCode); });",
+              "  pm.test(\"POST response includes the intended mandatory Name\", function () { pm.expect(result?.Name).to.eql(\"TEST - Exact sync - empty optional fields\"); });",
+              "  const emptyFields = [\"AddressLine1\", \"Postcode\", \"City\"]; const cleared = emptyFields.every(k => Object.prototype.hasOwnProperty.call(result, k) && (result[k] === \"\" || result[k] === null));",
+              "  pm.test(\"POST response includes all three cleared optional fields\", function () { pm.expect(cleared).to.eql(true); });",
+              "  const expected = { Status:\"C\", IsSales:true, PaymentConditionSales:String(pm.variables.get(\"payment_condition_code\")), GLAccountSales:\"f3adc253-74b3-4849-8901-5032c2c6c0d5\", SalesVATCode:String(pm.variables.get(\"sales_vat_code\")) };",
+              "  const mismatches = Object.keys(expected).filter(k => k === \"GLAccountSales\" ? String(result?.[k] || \"\").toLowerCase() !== expected[k].toLowerCase() : (k === \"SalesVATCode\" ? String(result?.[k] ?? \"\").trim() !== expected[k].trim() : result?.[k] !== expected[k]));",
+              "  pm.test(\"POST response includes the fixed create values (mismatches=\" + mismatches.length + \")\", function () { pm.expect(mismatches).to.eql([]); }); }"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

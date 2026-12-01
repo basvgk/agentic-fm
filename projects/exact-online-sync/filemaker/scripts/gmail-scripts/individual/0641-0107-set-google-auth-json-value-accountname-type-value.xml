@@ -1,0 +1,280 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<fmxmlsnippet type="FMObjectList">
+  <Script includeInMenu="False" SiriShortcutVisible="False" runFullAccess="False" id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )">
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>save access_token, refresh_token, access_code and/or access_token_expiration from correct account in $$GOOGLE.AUTH.JSON</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>$$GOOGLE.AUTH.JSON has the following format:{  "accounts": [    {      "accountName": "account1@example.invalid",      "access_code": "code1",      "access_token": "token1",      "refresh_token": "token1",      "access_token_expiration": "expirationTimestamp"    },    {      "accountName": "account2@example.invalid",      "accessCode": "code1",      "accessToken": "token1",      "refresh_token": "token1",      "access_token_expiration": "expirationTimestamp"    }  ]}</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>	Returns:</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			null: error</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>			other string: the requested code/token</Text>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>PROTOTYPE (keep commented!)</Text>
+    </Step>
+    <Step enable="False" id="1" name="Perform Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>List ( 
+  "accountName";  	//"account1@example.invalid" or "account2@example.invalid"
+  "type";		//"access_code" or "access_token" or "refresh_token" or "access_token_expiration"
+  "value"		//"token, code or timestamp"
+ )</Calculation>
+      <Script id="641" name="[0107] Set GOOGLE.AUTH.JSON value ( accountName ; type ; value )" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>GetValue ( Get ( ScriptParameter ) ; 1 )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$accountName</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>GetValue ( Get ( ScriptParameter ) ; 2 )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$type</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>GetValue ( Get ( ScriptParameter ) ; 3 )  //empty value allowed (to erase existing code)</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$value</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>IsEmpty ( $accountName )  //no accountname</Calculation>
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>False</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not ValueExists ( $type ; List ( "access_token" ; "refresh_token" ; "access_code" ; "access_token_expiration" ) )</Calculation>
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>False</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>IF JSON CANNOT BE DECRYPTED OR CONTAINS GIBBERISH: EMPTY JSON</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>CryptDecryptBase64 ( $$GOOGLE.AUTH.JSON ; EncryptionKey )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$json</Name>
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>not JSON.IsValid ( $json )</Calculation>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>"{}"</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$json</Name>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>FIND object with correct accountName</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>0  //counter for json array</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$i</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>ValueCount ( JSONListKeys ( $json ; "accounts" ) )  //length of json array</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$i_max</Name>
+    </Step>
+    <Step enable="True" id="71" name="Loop">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>JSONGetElement ( $json ; "accounts["&amp;$i&amp;"]accountName" ) = $accountName</Calculation>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>correct account found</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetElement ( GetAsText ( $json ) ; "accounts["&amp;$i&amp;"]"&amp;$type ; $value ; JSONString )
+//de 'GetAsText' moet erin omdat de functie anders een error geeft als de bestaande JSON een '.' in de waarde heeft</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$json</Name>
+    </Step>
+    <Step enable="True" id="72" name="Exit Loop If">
+      <DisableStepCollapsed state="False" />
+      <Calculation>True</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="68" name="If">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Calculation>Let ( $i = $i+1 ; $i ≥ $i_max )</Calculation>
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+      <Text>nothing found: make new object in array with correct accountName</Text>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetElement ( GetAsText ( $json ) ; "accounts["&amp;$i_max&amp;"]accountName" ; $accountName ; JSONString )
+//de 'GetAsText' moet erin omdat de functie anders een error geeft als de bestaande JSON een '.' in de waarde heeft</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$json</Name>
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>JSONSetElement ( GetAsText ( $json ) ; "accounts["&amp;$i_max&amp;"]"&amp;$type ; $value ; JSONString )
+//de 'GetAsText' moet erin omdat de functie anders een error geeft als de bestaande JSON een '.' in de waarde heeft</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$json</Name>
+    </Step>
+    <Step enable="True" id="72" name="Exit Loop If">
+      <DisableStepCollapsed state="False" />
+      <Calculation>True</Calculation>
+    </Step>
+    <Step enable="True" id="70" name="End If">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="73" name="End Loop">
+      <DisableStepCollapsed state="False" />
+    </Step>
+    <Step enable="True" id="89" name="# (comment)">
+      <DisableStepCollapsed state="False" />
+      <Restore state="False" />
+    </Step>
+    <Step enable="True" id="141" name="Set Variable">
+      <DisableStepCollapsed state="False" />
+      <Value>
+        <Calculation>CryptEncryptBase64 ( $json ; EncryptionKey )</Calculation>
+      </Value>
+      <Repetition>
+        <Calculation>1</Calculation>
+      </Repetition>
+      <Name>$$GOOGLE.AUTH.JSON</Name>
+    </Step>
+    <Step enable="True" id="103" name="Exit Script">
+      <DisableStepCollapsed state="False" />
+      <Calculation>True</Calculation>
+    </Step>
+  </Script>
+</fmxmlsnippet>

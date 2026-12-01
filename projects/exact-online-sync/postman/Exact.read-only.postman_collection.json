@@ -1,0 +1,260 @@
+{
+  "info": {
+    "name": "TestPostman - Exact Online - read-only and lookup tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Read-only tests for TestPostman. Enable Authorize using browser in Postman and use the registered callback URL. Enter the TestPostman client secret locally, preferably using Postman Vault. Do not share or sync tokens. Verify the division before reading accounts. No write requests."
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "tokenName",
+        "value": "TestPostman",
+        "type": "string"
+      },
+      {
+        "key": "grant_type",
+        "value": "authorization_code",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{base_url}}/api/oauth2/auth",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{base_url}}/api/oauth2/token",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{client_id}}",
+        "type": "string"
+      },
+      {
+        "key": "clientSecret",
+        "value": "",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/browser-callback",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "",
+        "type": "string"
+      },
+      {
+        "key": "state",
+        "value": "{{$guid}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      },
+      {
+        "key": "headerPrefix",
+        "value": "Bearer",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://start.exactonline.nl",
+      "type": "string"
+    },
+    {
+      "key": "client_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "division",
+      "value": "2611356",
+      "type": "string"
+    },
+    {
+      "key": "customer_code",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Current division (diagnostic only)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/current/Me?$select=CurrentDivision",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "current",
+            "Me"
+          ],
+          "query": [
+            {
+              "key": "$select",
+              "value": "CurrentDivision"
+            }
+          ]
+        },
+        "description": "Diagnostic only. The sync target remains the fixed collection variable division=2611356; this result must never replace the write target."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  const body = pm.response.json();",
+              "  const result = Array.isArray(body.d?.results) ? body.d.results[0] : body.d;",
+              "  const division = result?.CurrentDivision;",
+              "  pm.test(\"CurrentDivision available\", function () { pm.expect(Number.isInteger(division)).to.be.true; });",
+              "  if (Number.isInteger(division)) pm.test(\"fixed sync division remains unchanged\", function () { pm.expect(pm.collectionVariables.get(\"division\")).to.eql(\"2611356\"); });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Read customers",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/{{division}}/crm/Accounts?$select=ID,Code,Name,IsSales&$filter=IsSales eq true&$top=5",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "{{division}}",
+            "crm",
+            "Accounts"
+          ],
+          "query": [
+            {
+              "key": "$select",
+              "value": "ID,Code,Name,IsSales"
+            },
+            {
+              "key": "$filter",
+              "value": "IsSales eq true"
+            },
+            {
+              "key": "$top",
+              "value": "5"
+            }
+          ]
+        },
+        "description": "Read up to five customers. No changes are made."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"OData results array\", function () { pm.expect(data.d.results).to.be.an(\"array\"); });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Candidate sync lookup by code (verify in Postman)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/{{division}}/crm/Accounts?$select=ID,Code,Name,IsSales,Status&$filter=trim(Code) eq '{{customer_code}}'&$top=5",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "{{division}}",
+            "crm",
+            "Accounts"
+          ],
+          "query": [
+            {
+              "key": "$select",
+              "value": "ID,Code,Name,IsSales,Status"
+            },
+            {
+              "key": "$filter",
+              "value": "trim(Code) eq '{{customer_code}}'"
+            },
+            {
+              "key": "$top",
+              "value": "5"
+            }
+          ]
+        },
+        "description": "Candidate sync lookup across all Accounts, with no IsSales filter. Set customer_code locally to a designated test code and verify request behavior/results in Postman before using it from FileMaker. For codes containing apostrophes, OData escaping is necessary."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"OData results array\", function () { pm.expect(data.d.results).to.be.an(\"array\"); });",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

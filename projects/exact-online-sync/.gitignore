@@ -1,0 +1,14 @@
+# Local configuration / credentials / private exports
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.md
+*.postman_environment.json
+*.fmp12
+private/
+local/
+.DS_Store
+
+# Raw local FileMaker reference export; sanitized split copies are versionable.
+filemaker/scripts/gmail-scripts/scripts-combined.xml
