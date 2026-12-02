@@ -1,6 +1,6 @@
 # Phase 2 Postman status
 
-Last updated: 2026-12-01. Maintained by the assistant from the Postman results reported by the user; no form-filling required.
+Results through 1 December 2026, from user-reported Postman runs. Requests 01–07 passed on 29 November. Optional address-field clearing and successful refresh were reported on 30 November. The final payload checks closed on 1 December with the accepted VAT-padding differences below.
 
 | Request | Status | Finding / next action |
 |---|---|---|
@@ -10,7 +10,7 @@ Last updated: 2026-12-01. Maintained by the assistant from the Postman results r
 | 04 — Create designated test account | Pass | User confirms customer creation passed when the payload contained both `Status: "C"` and `IsSales: true`. The POST response contained a GUID, which request 05 used for verification. Both are required creation defaults for an Exact customer/Sales relation. |
 | 05 — GET account by GUID | Pass | Created account, customer code and mapped values verified. Account appears as a Sales relation when both required defaults are supplied. |
 | 06 — Partial PUT | Pass | User reports the update request passed. |
-| 07 — GET after partial PUT | Pass | User reports the verification request passed. |
+| 07 — GET after partial PUT | Pass | GET confirmed the Name update and the values of omitted fields remained unchanged. |
 | 08–11 — Empty/null Name | Complete: rejected by design | Request 08 returned HTTP 500 with `Verplicht: Naam`. User confirms this is acceptable: FileMaker will block empty Name locally, and neither empty string nor null will be sent. Tests 09–11 are therefore closed for Name. |
 | Optional fields — AddressLine1, Postcode, City | Pass (user-reported) | User reports that setting each field to `""` and to JSON `null` succeeded without errors; GET verified the resulting values. |
 | 12 local / 14 source — Token refresh | Pass (user-reported) | After the earlier expected early-refresh rejection, the successful refresh returned non-empty access and refresh tokens. The Postman test saved the returned refresh token into the local environment. Token values are intentionally not recorded. |
@@ -19,14 +19,157 @@ Last updated: 2026-12-01. Maintained by the assistant from the Postman results r
 | FP-07 — Create with empty optional fields | Pass (user-reported 2026-12-01) | POST returned the set values in its body. The user confirms this is sufficient evidence of a successful create; no follow-up GET is needed. The returned SalesVATCode padding is normalized as above. |
 | FP-08 — GET after empty-field create | Pass (user-accepted 2026-12-01; no retest) | Its only assertion difference was the same padded SalesVATCode value. The user accepts it as padding. Future Postman create checks assert the complete POST representation directly; FP-08 is removed from the add-on collection. |
 
-## Normalized findings
+## Earlier tests and response examples
 
-- Exact Code response for test code 999999 is 12 leading spaces followed by six digits, total width 18. It is a string; do not convert it to a number or remove significant leading zeroes from the CRM code.
-- Code lookup returned one result for `999999` and `{"d":[]}` for a nonexistent code. If more than one match occurs, the user expects the `d` array to contain multiple items; this case was not reproduced, so FileMaker must count results and block on more than one.
-- GLAccount response envelope for request 03 is an object with d as an array. The corrected Postman tests passed for GUID f3adc253-74b3-4849-8901-5032c2c6c0d5, code 81900, description “Diensten door Derden belast met 21%”.
-- Exact customer creation requires both `Status: "C"` and `IsSales: true`. These are fixed creation defaults. Supplying `IsSales: true` without `Status: "C"` created an account that was not a Sales relation and did not appear under Sales relations.
-- Exact customer Name is mandatory. Empty string returns HTTP 500 with `Verplicht: Naam`; FileMaker must reject empty Name before the request and must not send null as an alternative.
-- Exact access tokens are valid for 600 seconds and cannot be refreshed before 570 seconds. Identify the expected early response by `Reason` header prefix `TooEarlyToRefreshTokens:`; the body also returns `access_denied`. The current token remains usable, so do not retry early refresh.
-- For optional managed fields `AddressLine1`, `Postcode`, and `City`, the user reports that both empty string and JSON null clear the value successfully; GET verified the result. Both representations are accepted.
-- In final-payload responses, Exact returned `SalesVATCode` as `"5  "` after the request sent `"5"`. The user accepts FP-03, FP-05, and FP-08 as passed; trim surrounding padding from the Exact response before comparing. Do not alter the value sent in the request. No retest is required.
-- A successful refresh returned non-empty `access_token` and `refresh_token` fields; the collection test saved the returned refresh token locally. No token values are stored in project files.
+| Check | Recorded result |
+|---|---|
+| Initial OAuth and customer reads | Authorization, current division lookup, Sales-only account list and Sales-only lookup by trimmed code passed. The two Sales-only requests asserted an array at `d.results`. See the [read-only collection](../Exact.read-only.postman_collection.json). |
+| Create with an occupied code | HTTP status code `201`. Exact created a second account with the next automatic code. The original account stayed unchanged. |
+| Create without `Status: "C"` | With `IsSales: true` alone, Exact created an account that did not appear under Sales relations. |
+| Early refresh | `Reason: TooEarlyToRefreshTokens: Rate limit exceeded: access_token not expired`, body error `access_denied`, and observed `Retry-After: 454`. No numeric HTTP status was recorded in the supplied findings. |
+| Division quota headers | Daily limit `5000`, remaining `4995`, reset `1796169600000` UTC epoch ms (2026-12-02 00:00 UTC). Minute limit `60`, remaining `57`, reset `1796111700000` UTC epoch ms (2026-12-01 07:55 UTC). Five daily calls and three calls in that minute had been consumed. |
+
+Phase 2 parsers accepted several JSON shapes while checking values. The user subsequently confirmed the endpoint-specific shapes and exact success status codes below. [API contracts](../../docs/EXACT_API.md#rest-commands)
+
+## Response excerpts
+
+The user supplied these examples for the listed method and path. Customer and profile GUIDs and the customer name are fictional substitutes. The ledger GUID is the configured value from the field mapping. The JSON excerpts retain the supplied fields and structure. [Request contracts](../../docs/EXACT_API.md#rest-commands)
+
+**GET `/api/v1/2611356/crm/Accounts` with the customer-code filter**
+
+```json
+{"d":[{"__metadata":{"uri":"https://start.exactonline.nl/api/v1/2611356/crm/Accounts(guid'11111111-2222-4333-8444-555555555555')","type":"Exact.Web.Api.Models.Account"},"ID":"11111111-2222-4333-8444-555555555555","Code":"                 2","IsSales":true,"Name":"Example Customer","Status":"C"}]}
+```
+
+**POST `/api/v1/2611356/crm/Accounts` with `Prefer: return=representation`**
+
+HTTP status code `201`.
+
+```json
+{
+  "d": {
+    "__metadata": {"uri": "https://start.exactonline.nl/api/v1/2611356/crm/Accounts(guid'66666666-7777-4888-8999-000000000000')", "type": "Exact.Web.Api.Models.Account"},
+    "ID": "66666666-7777-4888-8999-000000000000",
+    "BankAccounts": {"__deferred": {"uri": "https://start.exactonline.nl/api/v1/2611356/crm/Accounts(guid'66666666-7777-4888-8999-000000000000')/BankAccounts"}},
+    "Accountant": null,
+    "AccountManager": null,
+    "AccountManagerFullName": null,
+    "AccountManagerHID": null,
+    "ActivitySector": null,
+    "ActivitySubSector": null,
+    "AddressLine1": "TEST ADDRESS",
+    "AddressLine2": null,
+    "AddressLine3": null,
+    "Blocked": false,
+    "BRIN": null,
+    "BSN": null,
+    "BusinessType": null,
+    "CanDropShip": false,
+    "ChamberOfCommerce": null,
+    "City": "TEST CITY"
+  }
+}
+```
+
+**PUT `/api/v1/2611356/crm/Accounts(guid'{id}')`**
+
+HTTP status code `204`. Empty response body.
+
+**GET `/api/v1/2611356/crm/Accounts(guid'{id}')`**
+
+```json
+{
+  "d": {
+    "__metadata": {"uri": "https://start.exactonline.nl/api/v1/2611356/crm/Accounts(guid'66666666-7777-4888-8999-000000000000')", "type": "Exact.Web.Api.Models.Account"},
+    "ID": "66666666-7777-4888-8999-000000000000",
+    "BankAccounts": {"__deferred": {"uri": "https://start.exactonline.nl/api/v1/2611356/crm/Accounts(guid'66666666-7777-4888-8999-000000000000')/BankAccounts"}},
+    "Accountant": null,
+    "AccountManager": null,
+    "AccountManagerFullName": null,
+    "AccountManagerHID": null,
+    "ActivitySector": null,
+    "ActivitySubSector": null,
+    "AddressLine1": "TEST ADDRESS",
+    "AddressLine2": null,
+    "AddressLine3": null,
+    "Blocked": false,
+    "BRIN": null,
+    "BSN": null,
+    "ClassificationDescription": null,
+    "ClientGroup": null,
+    "ClientGroupDescription": null,
+    "Code": "           1025056",
+    "PurchaseCurrency": "EUR",
+    "PurchaseCurrencyDescription": "Euro",
+    "PurchaseLeadDays": 0,
+    "PurchaseVATCode": null,
+    "PurchaseVATCodeDescription": null,
+    "Remarks": null,
+    "RecepientOfCommissions": false,
+    "Reseller": null,
+    "ResellerCode": null,
+    "ResellerName": null,
+    "RSIN": null,
+    "SalesCurrency": "EUR",
+    "SalesCurrencyDescription": "Euro",
+    "SalesVATCode": "5  ",
+    "SalesVATCodeDescription": "BTW Exclusief 21 %",
+    "SearchCode": null,
+    "SecurityLevel": 10,
+    "SeparateInvPerProject": 0,
+    "SeparateInvPerSubscription": 0,
+    "ShippingLeadDays": 0,
+    "ShippingMethod": null,
+    "ShowRemarkForSales": null,
+    "StartDate": "/Date(1796083200000)/",
+    "State": null,
+    "StateName": null,
+    "Status": "C",
+    "StatusSince": "/Date(1796083200000)/",
+    "SalesTaxSchedule": null,
+    "SalesTaxScheduleCode": null,
+    "SalesTaxScheduleDescription": null,
+    "TradeName": null,
+    "Type": "A",
+    "UniqueTaxpayerReference": null,
+    "VATLiability": null,
+    "VATNumber": null,
+    "Website": null,
+    "EORINumber": null,
+    "AddressSource": null,
+    "Source": 2,
+    "PeppolIdentifierType": null,
+    "PeppolIdentifier": null
+  }
+}
+```
+
+**PUT `/api/v1/2611356/crm/Accounts(guid'{id}')` with `Name: ""`**
+
+HTTP status code `500`.
+
+```json
+{"error":{"code":"","message":{"lang":"","value":"Verplicht: Naam"}}}
+```
+
+**GET `/api/v1/current/Me?$select=CurrentDivision`**
+
+```json
+{"d":{"results":[{"__metadata":{"uri":"https://start.exactonline.nl/api/v1/current/Me(guid'99999999-aaaa-4bbb-8ccc-dddddddddddd')","type":"Exact.Web.Api.Models.System.Me"},"CurrentDivision":2611356}]}}
+```
+
+**GET `/api/v1/2611356/financial/GLAccounts` filtered by the configured ledger GUID**
+
+```json
+{
+  "d": [{
+    "__metadata": {
+      "uri": "https://start.exactonline.nl/api/v1/2611356/financial/GLAccounts(guid'f3adc253-74b3-4849-8901-5032c2c6c0d5')",
+      "type": "Exact.Web.Api.Models.GLAccount"
+    },
+    "ID": "f3adc253-74b3-4849-8901-5032c2c6c0d5",
+    "Code": "81900",
+    "Description": "Diensten door Derden belast met 21%"
+  }]
+}
+```

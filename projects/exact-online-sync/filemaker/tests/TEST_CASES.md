@@ -6,7 +6,9 @@ Status: planned test matrix; no Exact synchronization scripts have been implemen
 
 For each implemented script, keep the matching cases and fill in `Actual result`, `Pass/fail`, and `Run date`. Add a case when a confirmed requirement is not covered. Give the user a complete copy/paste-ready parameter block or fixture in the script deliverable; the user should not need to type or assemble test inputs. Leave only actual credentials and the designated test-record key as explicit placeholders. Do not use real customer data in committed fixtures.
 
-Before a case that calls Exact can run, the exact request must have a passing Postman result documented in [EXACT_API.md](../../docs/EXACT_API.md). A Postman pass does not prove FileMaker script behavior; execute the corresponding FileMaker case separately.
+Test the production script with a designated record, controlled fixtures and cleanup instructions. Simulate risky outcomes locally where possible. Add a test harness only if the existing FileMaker environment requires one.
+
+Before a case that calls Exact can run, the exact request must have a passing result in [Postman evidence](../../postman/results/PHASE2_STATUS.md). A Postman pass does not prove FileMaker script behavior; execute the corresponding FileMaker case separately.
 
 ## Shared test setup
 
@@ -17,7 +19,7 @@ Test record primary key (T02_KLANTEN::id): [PASTE DESIGNATED TEST RECORD ID]
 Exact test division: 2611356
 T02_KLANTEN::exact_sync_actief: 1
 Test record Exact customer code: [PASTE DESIGNATED TEST CODE]
-Postman prerequisite test IDs in EXACT_API.md: [PASTE TEST ROW IDS]
+Postman evidence request IDs: [PASTE TEST ROW IDS]
 Run date/time: [PASTE DATE/TIME]
 ```
 
@@ -41,7 +43,7 @@ The example is a read-only shape only. Replace the example with a request whose 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
 | API-01 | Confirmed GET | Paste a Postman-verified GET parameter; run request script. | Compact result contains observed HTTP status, response body, and no transport error. | Pending FileMaker run |
-| API-02 | Confirmed write | Use only the approved designated test record and the Postman-verified body. | Return status/body as observed; no automatic retry. Caller does not interpret HTTP 2xx alone as functional success. | Pending FileMaker run |
+| API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns HTTP status code `201` with `d.ID`; PUT returns `204` with an empty body. Both require GET verification. No automatic retry. | Pending FileMaker run |
 | API-03 | HTTP error response | Use an exact failure fixture/response behavior already observed in Postman. | HTTP status is returned distinctly from FileMaker transport/script errors; no secret appears in result or log. | Pending FileMaker run |
 | API-04 | Transport/invalid response | Use a safe local simulation if available; otherwise use a controlled, documented endpoint failure. | Transport failure is distinguishable; no response is treated as a successful empty result. No automatic POST retry. | Pending FileMaker run |
 | API-05 | Invalid method/path/body contract | Paste an intentionally invalid local fixture only if safe to execute. | Clear error result; no unintended write; no credentials logged. | Pending FileMaker run |
@@ -52,7 +54,7 @@ Do not expire or rotate production credentials to test. Provide a dedicated test
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
-| AUTH-01 | Valid refresh | Use a dedicated test authorization and run refresh once. | New access token is persisted; if Postman established rotation, the new refresh token is persisted in the same operation. Secrets are absent from logs/results. | Pending FileMaker run |
+| AUTH-01 | Valid refresh | Use the latest stored refresh token from a dedicated test authorization and run refresh once. | Both replacement tokens are persisted together. Subsequent refreshes use only the latest stored token. Secrets are absent from logs/results. | Pending FileMaker run |
 | AUTH-01A | Refresh before 570 seconds | Use a controlled token younger than 570 seconds and request refresh once. | Recognize `Reason` header prefix `TooEarlyToRefreshTokens:` (body fallback: `access_denied` / access token not expired) as “use current token”; do not retry or block synchronization while the current token is valid. | Pending FileMaker run |
 | AUTH-02 | Denied/expired refresh | Use a dedicated invalid/expired test credential with known Postman behavior. | Authorization failure is returned; sync is blocked and no API write follows. | Pending FileMaker run |
 | AUTH-03 | Refresh serialization | Start two controlled requests if the runtime permits. | Only one refresh/persistence operation runs at a time; the second uses the resulting valid state or stops safely. | Pending FileMaker run |
@@ -70,7 +72,7 @@ Every API behavior below is gated on its Postman test. Use a designated test cus
 | SYNC-04 | Unchanged snapshot | Eligible, linked record whose current canonical fingerprint equals the last verified fingerprint. | Return unchanged; no POST/PUT. | Pending FileMaker run |
 | SYNC-05 | Exactly one code match | No stored GUID; verified lookup returns exactly one matching account. | Automatically link only after identity checks; update only managed fields when needed. | Pending FileMaker run |
 | SYNC-06 | No code match | No stored GUID; verified lookup returns a definitive empty result. | Persist create-in-progress guard before POST; create once; store candidate GUID; GET and verify expected code and managed values before success. | Pending FileMaker run |
-| SYNC-07 | Multiple code matches | Lookup returns more than one result. | Block; do not link, POST, or PUT. | Pending FileMaker run |
+| SYNC-07 | Multiple code matches | Simulate a complete lookup with two accounts in `d` for one originating CRM record. | The originating record’s `Exact_SyncIssue` records a multiple-match error. No account is linked or written. | Pending FileMaker run |
 | SYNC-08 | Lookup incomplete/error | Lookup fails, is paginated/incomplete, or response cannot be parsed. | Block as ambiguous/error; never interpret as zero matches; no POST. | Pending FileMaker run |
 | SYNC-09 | Stored GUID code mismatch | GET stored GUID and observe a different Exact code. | Block with expected/actual code; no PUT, relink, or POST. | Pending FileMaker run |
 | SYNC-10 | Verified POST assigns different code | Controlled test reproduces a different returned/stored code. | Retain blocking state and candidate GUID/code; do not mark linked/synced; never delete or retry POST. | Pending FileMaker run |
