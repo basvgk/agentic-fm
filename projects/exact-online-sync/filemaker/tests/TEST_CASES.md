@@ -48,16 +48,32 @@ The example is a read-only shape only. Replace the example with a request whose 
 | API-04 | Transport/invalid response | Use a safe local simulation if available; otherwise use a controlled, documented endpoint failure. | Transport failure is distinguishable; no response is treated as a successful empty result. No automatic POST retry. | Pending FileMaker run |
 | API-05 | Invalid method/path/body contract | Paste an intentionally invalid local fixture only if safe to execute. | Clear error result; no unintended write; no credentials logged. | Pending FileMaker run |
 
-## `OAuth.Refresh`
+## `Exact.OAuth.Authorize`
+
+Use the designated test app, FileMaker session and Exact account. Exercise failures with controlled fixtures where possible. See the [interactive authorization design](../Exact%20Online%20OAuth%20authorization%20flow.md#interactive-authorization).
+
+| ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|---|
+| CODE-01 | Complete browser round-trip | Start as `exact-online`, authorize the app and return to FileMaker through the tested production callback. | `ProcessAuthExternal` routes `eo1.` state to Exact. Server consumes the state and commits the encrypted pair. A separate server session uses it for the ledger check and Accounts GET. | Pending FileMaker run |
+| CODE-02 | Invalid or replayed callback | Exercise missing, duplicate, mismatched, expired and superseded state. Repeat from another FileMaker account or session and submit two copies concurrently. | No invalid callback triggers a token POST. Only one valid callback can claim the attempt. | Pending FileMaker run |
+| CODE-03 | Denial and code expiry | Deny consent, abandon the browser, and simulate a callback whose code expires before exchange. | Denial and abandonment send no token POST. An expired code requires a fresh attempt. None activates a new credential. | Pending FileMaker run |
+| CODE-04 | Invalid credentials or division | Simulate malformed token HTTP `200` and a valid pair whose Exact user lacks access to `2611356`. | The malformed response is never saved as usable. The division-scoped acceptance read fails with the permission issue and sync stops. | Pending FileMaker run |
+| CODE-05 | Persistence failure and restart | Simulate an interrupted exchange and a commit failure after token receipt. Exercise an overlapping refresh. | Only one token operation proceeds. The restart detects potentially changed credentials and blocks API work until recovery. | Pending FileMaker run |
+| CODE-06 | Log and result inspection | Exercise success, invalid callback and request failure with synthetic sensitive values. Inspect web, proxy and FileMaker logs, traces and script results. | Sensitive values are absent, including from incoming parameter snapshots, native error details and child data. | Pending FileMaker run |
+| CODE-07 | Shared callback routing and Gmail regression | Complete a normal Gmail callback. Try mismatched and unknown states and an invalid `eo1.` callback. | The valid Gmail callback retains its success behavior. Unmatched states trigger no exchange. An invalid Exact callback reaches no Google code. | Pending FileMaker run |
+
+## `Exact.OAuth.EnsureToken`
 
 Do not expire or rotate production credentials to test. Provide a dedicated test account/token fixture and paste-ready Postman-verified input. Avoid putting token values in this committed file.
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
 | AUTH-01 | Valid refresh | Use the latest stored refresh token from a dedicated test authorization and run refresh once. | Both replacement tokens are persisted together. Subsequent refreshes use only the latest stored token. Secrets are absent from logs/results. | Pending FileMaker run |
-| AUTH-01A | Refresh before 570 seconds | Use a controlled token younger than 570 seconds and request refresh once. | Recognize `Reason` header prefix `TooEarlyToRefreshTokens:` (body fallback: `access_denied` / access token not expired) as “use current token”; do not retry or block synchronization while the current token is valid. | Pending FileMaker run |
+| AUTH-01A | Check before the refresh deadline | Use a controlled token younger than 570 seconds and call the normal API entry point. | Read and decrypt the user-record package, send no token POST and use the unexpired access token. | Pending FileMaker run |
+| AUTH-01B | Exact rejects refresh as too early | Simulate the documented early-refresh response when the local check considers refresh due. Repeat with a missing or invalid `Retry-After`. | Persist the applicable deadline, keep the current pair and send no second token POST before the deadline. REST proceeds only while the current access token is usable. | Pending FileMaker run |
 | AUTH-02 | Denied/expired refresh | Use a dedicated invalid/expired test credential with known Postman behavior. | Authorization failure is returned; sync is blocked and no API write follows. | Pending FileMaker run |
 | AUTH-03 | Refresh serialization | Start two controlled requests if the runtime permits. | Only one refresh/persistence operation runs at a time; the second uses the resulting valid state or stops safely. | Pending FileMaker run |
+| AUTH-04 | Unreadable user-record package | Simulate a missing package and a package that fails decryption. | Both require authorization or storage recovery. No REST request is sent. | Pending FileMaker run |
 
 ## `Exact.Account.Sync` (one customer)
 

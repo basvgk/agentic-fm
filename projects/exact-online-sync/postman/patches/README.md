@@ -53,6 +53,10 @@ This test changes only `Status` and `IsSales` on the designated test account. If
 
 Request 08 returned HTTP 500 `Verplicht: Naam`. This completes the Name clearing decision: Name is mandatory, and FileMaker will block empty Name before any Exact request. Do not run the remaining Name empty/null/restore requests. The older scripts remain here only as historical test artifacts. AddressLine1, Postcode and City have since been tested separately; both empty string and JSON null cleared each field and GET verified the values.
 
+- [Verify an empty Name](09-verify-empty-name-post-response.js)
+- [Verify a null Name](09-verify-null-name-post-response.js)
+- [Verify a restored Name](09-verify-restored-name-post-response.js)
+
 ## Refresh token test
 
 The first refresh request returned `invalid_request` because its `refresh_token` environment variable was empty. After the value was supplied, Exact returned header `Reason: TooEarlyToRefreshTokens: Rate limit exceeded: access_token not expired` and body error `access_denied`. This confirms the documented early-refresh rule: wait until at least 570 seconds after token issue.

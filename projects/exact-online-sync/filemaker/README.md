@@ -1,13 +1,16 @@
 # FileMaker sync flow
 
-Design pending implementation. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv)
+Design pending implementation. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv) · [FileMaker acceptance tests](tests/TEST_CASES.md)
 
 ## Authorize and call Exact
 
-1. Check any shared division pause before checking authorization. For every REST request, including readback, arrange a usable access token. Interactive authorization is for setup or renewal.
-2. Use the saved `refreshNotBefore` for the current token pair, or the token receipt time plus 570 seconds. Until then, reuse a usable access token or defer the call if it has expired. When refresh is due, acquire the refresh lock, reread the latest stored pair and deadline, and refresh once with that pair’s refresh token if still due.
-3. For an early refresh rejection, apply the valid `Retry-After` deadline in the API reference. If the header is invalid or absent, retain any saved deadline. Clear the deadline when the token pair changes.
-4. Send the REST request only with a usable token. Token POSTs bypass the REST authorization check. Keep token state in protected storage per provider, app and user. Reuse suitable provider-neutral Gmail code. Use Exact endpoints and durable storage in place of Gmail’s Google endpoints and volatile global-variable token store. [Gmail script inventory](scripts/gmail-scripts/INDEX.md)
+See the [OAuth authorization flow](Exact%20Online%20OAuth%20authorization%20flow.md) for the production callback, shared dispatcher, credential storage and implementation placeholders.
+
+1. Route every Exact REST request, including readback and diagnostics, through the server-side `Exact.API.Request`. After validating the request and checking the shared division pause, call `Exact.OAuth.EnsureToken` in the same server session before sending HTTP. The token exchange and refresh POSTs use the token endpoint directly, so the token check cannot call itself.
+2. `Exact.OAuth.EnsureToken` finds the configured `exact-online` user record by stable key and decrypts and validates the package. A missing, unreadable or unusable package requires authorization or storage recovery. An operation in progress defers the API call. An uncertain prior exchange blocks API work until recovery.
+3. Use the saved `refreshNotBefore` for the current token pair, or `obtained_at + 570` seconds. Before that time, reuse the access token if `now < expires_at`; otherwise defer. At or after that time, acquire the [shared credential guard](Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery), reread and decrypt the current package under lock, and check the deadline again. If refresh is still due, send one refresh request with the latest saved refresh token. Commit the complete replacement package and clear the previous pair's deadline before using the replacement access token.
+4. On an [early refresh rejection](../docs/EXACT_API.md#authorization), keep the current pair and save a valid `Retry-After` deadline. When the header is missing or invalid, retain a future saved deadline or defer refresh until the later of `expires_at` and 60 seconds after receiving the rejection. Reuse the current access token only while it is valid. Other refresh failures end the current API attempt. A definitive credential rejection requires reauthorization. An uncertain exchange or failed save follows the credential recovery rule.
+5. On success, the token check returns only the usable access token as private child data to `Exact.API.Request`. The request uses it for the bearer header and keeps it out of its caller-facing result. Mark the private result and framework logging paths for manual redaction as specified in the authorization flow. Send no REST request when the token check fails or defers.
 
 ## Sync one customer
 
@@ -39,12 +42,14 @@ On readback, verify GUID, code, mapped values and `Status: "C"` on create. Updat
 
 | Proposed script | Contract |
 |---|---|
-| `OAuth.Authorize`, `OAuth.Refresh` | Handle interactive code exchange and serialized renewal. Return safe outcomes only. `current_token_valid` means reuse without a token request. `too_early` means continue only while the existing token is usable. A saved replacement can return `{"outcome":"refreshed","tokenChanged":true,"expiresIn":600}`. |
+| `ProcessAuthExternal` | Existing FileMaker Pro entry point. Keep the name and dispatch validated Exact callbacks to server completion. Preserve the successful Gmail path and protect it with a match against its pending state. |
+| `Exact.OAuth.Authorize` | Start in FileMaker Pro and open the browser after the server prepares the pending attempt. Server operations prepare, complete or cancel the attempt. Completion returns an authorization outcome after the encrypted package is committed. |
+| `Exact.OAuth.EnsureToken` | Child of `Exact.API.Request`. Read and decrypt the user-record package, check expiry and perform serialized refresh when due. Return the usable access token privately or a safe deferred or blocked outcome. |
 | `Exact.API.Request` | Accept method, relative path, query object and optional body. Validate inputs and destination. Use native Insert from URL/cURL. Private HTTP result has numeric `httpStatus` or null, `body` as JSON/text/null, relevant `headers` as text, and a safe `transportError` that preserves any known final status. Capture Reason, Retry-After and all quota headers case insensitively. The caller validates the exact status and JSON shape for the command and rejects unexpected responses. |
 | `Exact.Account.Sync` | Sync one CRM record by permanent key using the flow above. |
 | `Exact.Account.SyncPending` | Add when scheduling is needed. Find `exact_UpdateRequired = 1`, apply eligibility and blocking checks, and use the same single-record routine serially. Reuse server locking and scheduling or use one small durable lock shared by manual and scheduled runs. |
 
-Ceiling for the proposed design is three Exact scripts plus at most two OAuth scripts if reuse is unavailable. Use the generic request script for all methods and endpoints. Reuse existing calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
+Use three Exact sync and HTTP scripts and two Exact OAuth scripts, with refresh inside the token check. Reuse the existing callback entry point and suitable calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
 
 The private `headers` keys are `reason`, `retryAfter`, `rateLimitLimit`, `rateLimitRemaining`, `rateLimitReset`, `rateLimitMinutelyLimit`, `rateLimitMinutelyRemaining` and `rateLimitMinutelyReset`. An empty header value means absent. An empty `transportError` means the exchange completed. A complete zero-match lookup has `httpStatus` 200 and `body` equal to `{"d":[]}`.
 
@@ -61,6 +66,6 @@ Keep the existing CRM customer code field as the sole code field.
 
 ## Implementation order
 
-1. **Phase 3 — Authorization and HTTP.** Review OAuth reuse, bind the production callback and secure storage, then test authorization, refresh and denied or expired authorization from FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET. Test Gmail if shared code changes.
+1. **Phase 3 — Authorization and HTTP.** Bind the user-record and server configuration placeholders. Test the updated dispatcher with the existing callback parser for Exact and Gmail, then test exchange, decryption, refresh and denied or expired authorization on FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET through the normal API path.
 2. **Phase 4 — Single-record sync.** Confirm the schema and prove verification, conflict recovery and detection of intervening CRM changes. Repeat runs must skip unchanged data, avoid duplicate creation and leave unmapped Exact values intact. Use the [FileMaker acceptance cases](tests/TEST_CASES.md). Save one XML file per script in `scripts/` and use the FileMaker install workflow after review. The eleven sanitized Gmail scripts are reference exports.
 3. **Phase 5 — Schedule and rollout.** Select the interval using requirements and API limits. Show due and blocked status per customer, and document lock/crash and manual conflict recovery. Pilot a small approved set of existing customers and inspect both systems after each write. Enable new customers and the schedule only after a successful pilot. Disable CSV import after pilot approval. To roll back, disable the schedule, review unresolved issues and resume CSV import deliberately.

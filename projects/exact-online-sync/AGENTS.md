@@ -2,9 +2,11 @@
 
 Keep work within this project. Scope is native FileMaker → Exact Online NL customer sync. Follow the [FileMaker flow](filemaker/README.md) and its integrity and recovery rules.
 
+Start with the [project file index](README.md#project-files). For authorization work, use the [OAuth implementation status and flow](filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#implementation-status), [Gmail script inventory](filemaker/scripts/gmail-scripts/INDEX.md), and [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md).
+
 ## Documentation
 
-- Give each fact one home. Keep API behavior in [EXACT_API.md](docs/EXACT_API.md), FileMaker decisions in [filemaker/README.md](filemaker/README.md), and field sources and fixed payload values in [accounts.csv](mapping/accounts.csv). Link to the owning section.
+- Give each fact one home. Keep API behavior in [EXACT_API.md](docs/EXACT_API.md), FileMaker sync decisions in [filemaker/README.md](filemaker/README.md), and field sources and fixed payload values in [accounts.csv](mapping/accounts.csv). Keep FileMaker authorization status and design in the OAuth flow above. Link to the owning section.
 - For each API command, give the exact method, path, required inputs and headers. Label HTTP status codes and specify the required JSON paths and value types for that request. Explain each outcome and the caller action. Define terms such as “one match” on first use. Put longer examples directly below the command. Treat a status or shape accepted by a broad Postman assertion as unverified unless the exact response was observed.
 - Update existing entries when facts change. Use one short gaps table for unverified API behavior and keep dated test evidence under `postman/`. When consolidating, check every removed section against its new location and preserve unique facts, decisions, constraints, evidence and open questions. Add a document only when it has a distinct purpose. Check duplicate rules and links before finishing.
 
@@ -17,3 +19,8 @@ Keep work within this project. Scope is native FileMaker → Exact Online NL cus
 - Supply complete importable collections, complete file contents or copy/paste-ready blocks with named placeholders, exact paste locations and known values. Accept an all-pass report or just failed assertion lines. Ask for a specific sanitized value only when needed.
 - Keep readable native FileMaker steps in `filemaker/scripts/` and retain the reference exports. Document purpose, context, parameters and result. Supply exact success, boundary and recovery tests with expected and observed result fields. Record FileMaker installation and execution only after they happen.
 - Close a phase after its acceptance checks pass, the owning docs are updated, and Postman and FileMaker results are clearly identified.
+
+## Scripting rules
+Additional rules for filemaker scripts in this project folder
+- If certain custom functions are unclear, ask before implementing. Do not use or skip them because they are unfamiliar.
+- Include in the script header description the purpose of the script, what is does and why, what proper and error responses are. Include the place of the script in the script call chain (if any).
