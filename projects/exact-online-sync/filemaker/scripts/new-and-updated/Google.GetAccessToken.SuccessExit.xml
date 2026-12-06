@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="89" name="# (comment)">
+    <Text>PURPOSE: Confirm successful OAuth exchange to the shared callback. Replace the final success exit in (0102).</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <Text>Browser callback callers request an explicit success marker. Other callers keep the legacy result.</Text>
+  </Step>
+  <Step enable="True" id="103" name="Exit Script">
+    <Calculation><![CDATA[If ( JSONGetElementType ( $scriptparameters ; "callbackResponse" ) = JSONBoolean and
+	JSONGetElement ( $scriptparameters ; "callbackResponse" ) ;
+	JSONSetElement ( $return ; "ok" ; True ; JSONBoolean ) ;
+	$return
+)]]></Calculation>
+  </Step>
+</fmxmlsnippet>
