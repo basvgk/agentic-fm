@@ -355,7 +355,7 @@ alleen in `environment`, niet nogmaals in `recordContext`.
 `environment` en `recordContext` worden vastgelegd op het moment dat `Error.Make` wordt aangeroepen, en
 beschrijven dus de execution context van de fout zelf — niet die van het latere logging-script.
 
-Loggen gebeurt door het actuele error-object ongewijzigd via `Error.Get` als parameter mee te geven aan het logging-script (zie sectie 13).
+Geef het actuele error-object via `Error.Get` mee aan het logging-script. Zie sectie 13 voor de behandeling van gevoelige gegevens in het logobject.
 
 ---
 
@@ -460,6 +460,9 @@ RecordContext.Get             Geeft de found set/record-context terug.
 
 Error (sectie 4/6)
 -------------------
+Error.Safe ( errorCode ; message ; userMessage ; context ; safeParameter ; safeChildResponseData )
+                              Maakt via Error.Make een error met door het script opgeschoonde snapshots.
+
 Error.Make ( code ; message ; userMessage ; context )
                               Bouwt het volledige log-ready object (haalt fmError/environment/
                               recordContext/trace zelf op). Zet $_error.
@@ -671,7 +674,7 @@ Koppel bij gebruik in een andere oplossing de loggerreferentie opnieuw.
 
 # 13. Loggingregels
 
-Iedere scriptlaag logt zijn eigen error door het actuele error-object via `Error.Get` ongewijzigd als
+Iedere scriptlaag logt zijn eigen error door het actuele error-object via `Error.Get` als
 parameter mee te geven (`Error.Make` heeft het al log-ready gemaakt, sectie 6/8). Maak de fout op het punt waar deze ontstaat, maar roep de
 logscript niet daar aan. Roep na de hoofdloop en eventuele cleanup, direct vóór de finale `Exit Script`,
 de logscript precies één keer aan wanneer deze scriptlaag een fout heeft:
@@ -685,6 +688,23 @@ If [ not IsEmpty ( Error.Get ) ]
 	]
 End If
 ```
+
+Gevoelige scriptparameters en resultaten mogen onversleuteld worden doorgegeven. Bewaar credential-
+pakketten en sessiecaches wel versleuteld. Scripts maken vooraf veilige `$safeParameter` en
+`$safeChildResponseData`: vervang alleen afzonderlijke gevoelige waarden door
+`[hashed] <deterministische hash>`. Laat bekende veilige velden leesbaar en laat onbekende velden of
+onleesbare invoer weg. Hash nooit de volledige parameter, callback-URL, body of het volledige resultaat.
+Bewaar alleen veilige diagnostiek in context. Gebruik voor raadbare gegevens bij voorkeur een keyed hash.
+
+`Error.Safe ( errorCode ; message ; userMessage ; context ; safeParameter ; safeChildResponseData )`
+roept eerst Error.Make aan, vervangt parameter en childResponseData in het nieuwe object en zet
+de opgeschoonde $_error. De CF hasht niet zelf en leest niet Error.Get als basis. Alleen de
+framework-CF schrijft private state. De logger ontvangt Error.Get na opschoning.
+
+Een child met gevoelige resultaatdata plaatst naast Exit Script een duidelijke SECURITY-comment:
+de parent moet captured childResponseData opschonen voor foutlogging, ook na een succesvolle child.
+Native HTTP-details, context en trace mogen geen leesbare secrets bevatten; deze vallen niet onder
+de twee vervangen snapshots. De oorspronkelijke parameters/resultaten blijven functioneel intact.
 
 Dit is één logaanroep per script, niet één logaanroep per fout die binnen die scriptlaag wordt gemaakt.
 Een parent en child kunnen elk eenmaal loggen wanneer ze elk hun eigen fout maken.
@@ -799,7 +819,7 @@ Wanneer een script wordt gemaakt of aangepast:
 11. Wis `$_FMError` met `FMError.Clear` zodra een FileMaker-fout bewust genegeerd wordt (geen eigen fout
     tot gevolg heeft), zodat een latere `Error.Make`-aanroep 'm niet per ongeluk overneemt.
 12. Log maximaal één keer per script, na de hoofdloop en cleanup, als de eigen fout bestaat. Log niet direct na iedere `Error.Make`.
-13. Geef `Error.Get` ongewijzigd mee als parameter aan het logging-script.
+13. Geef `Error.Get` mee aan het logging-script. Verwijder gevoelige invoer uit de logkopie volgens sectie 13.
 14. Propagate geen geneste `cause`-objecten.
 15. Bouw een childparameter altijd met `Param.Make`, nooit handmatig met de keys `"payload"` of `"trace"`.
 16. Een parent maakt op basis van een child error zijn eigen fout.

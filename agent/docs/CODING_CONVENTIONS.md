@@ -161,6 +161,8 @@ JSONSetElement ( $json ; "key1" ; "value1" ; JSONString ; "key2" ; 123 ; JSONNum
 JSONSetElement ( $json ; [ "key1" ; "value1" ; JSONString ] ; [ "key2" ; 123 ; JSONNumber ] )
 ```
 
+Prefer direct field and layout references when targets are fixed. Leave unknown bindings empty and mark them visibly; guard incomplete scripts before execution. Use by-name expressions only for genuinely dynamic targets or restoring a caller layout captured at runtime.
+
 ### Dynamic Field References
 
 When a field name is passed as a **string parameter** to a step or function (e.g., `Set Field By Name`, `GetField`), prefer wrapping it in `GetFieldName()` to make the reference rename-safe:

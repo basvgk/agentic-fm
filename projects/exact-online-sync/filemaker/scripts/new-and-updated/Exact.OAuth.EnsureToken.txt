@@ -1,0 +1,239 @@
+// Insert Text [ Target: $README ; “Exact.OAuth.EnsureToken
+PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.
+	Requires
+			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+	Context
+			- FileMaker Pro or Server, unless the section below restricts execution.
+	Parameters (JSON)
+			- payload.rejectedAccessToken (optional string): bearer token rejected by the first REST request.
+
+	Example
+			{ \"payload\": {}, \"trace\": {} }
+
+	Result (JSON)
+			- data.accessToken (string): usable bearer token. Parent must sanitize captured data.
+
+	Example
+			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"accessToken\": \"<token>\" }, \"error\": {} }
+	Errors
+			- See Error.Safe calls below for stable codes and actionable user messages.
+	Notes
+			- Plaintext parameters/results: sanitize snapshots before logging.
+	History
+			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.” ]
+Allow User Abort [ Off ]
+Set Error Capture [ On ]
+Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $r ; Value: Trace.Init ]
+Set Variable [ $data ; Value: "" ]
+Set Variable [ $context ; Value: "{}" ]
+Set Variable [ $safeParameter ; Value: "" ]
+Set Variable [ $safeChildResponseData ; Value: "" ]
+Loop
+    
+    # ────────────────────────────────────────
+    // # MARK: Check the request
+    # A normal API call passes an empty object. Only API authentication recovery supplies the rejected token.
+    Set Variable [ $payload ; Value: Param.Payload ]
+    If [ not IsEmpty ( $payload ) and JSONGetElementType ( $payload ; "" ) ≠ JSONObject ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "Expected an empty object or a rejectedAccessToken." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $rejectedToken ; Value: JSONGetElement ( $payload ; "rejectedAccessToken" ) ]
+    Set Variable [ $safeParameter ; Value: If ( JSONGetElementType ( $payload ; "rejectedAccessToken" ) = JSONString ;
+	JSONSetElement ( "{}" ;
+		[ "rejectedAccessToken" ; If ( JSONGetElementType ( $payload ; "rejectedAccessToken" ) = JSONString and not IsEmpty ( JSONGetElement ( $payload ; "rejectedAccessToken" ) ) ;
+			"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "rejectedAccessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
+	) ;
+	"{}"
+) ]
+    If [ not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "rejectedAccessToken" ) ) and
+( JSONGetElementType ( $payload ; "rejectedAccessToken" ) ≠ JSONString or IsEmpty ( $rejectedToken ) ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "rejectedAccessToken must be a nonempty string." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    # BINDING REQUIRED if scheduled authentication uses a different FileMaker account. Match this binding in EnsureToken and TokenRequest.
+    Set Variable [ $scheduledAccount ; Value: "" ]
+    If [ not Exact ( Get ( AccountName ) ; "exact-online" ) and
+( IsEmpty ( $scheduledAccount ) or not Exact ( Get ( AccountName ) ; $scheduledAccount ) ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "ACCOUNT_REQUIRED" ; "The FileMaker account is not permitted to use Exact credentials." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ $$EXACT.OAUTH.REAUTHORIZE ]
+        Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "A previous token request left this session without a confirmed credential." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $key ; Value: EncryptionKey ]
+    If [ IsEmpty ( $key ) or Exact ( $key ; "?" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "CONFIG_REQUIRED" ; "Configure EncryptionKey for Exact credentials." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
+    # ────────────────────────────────────────
+    // # MARK: Read cache or record
+    # A valid session cache avoids the Users record. Recovery reloads once to look for a newer pair.
+    Set Variable [ $package ; Value: CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key ) ]
+    Loop
+        Set Variable [ $isPackageValid ; Value: Let ( [
+	~obtained = JSONGetElement ( $package ; "obtained_at" ) ;
+	~lifetime = JSONGetElement ( $package ; "expires_in" ) ;
+	~deadlineType = JSONGetElementType ( $package ; "refreshNotBefore" ) ;
+	~deadline = JSONGetElement ( $package ; "refreshNotBefore" )
+] ;
+	JSONGetElementType ( $package ; "" ) = JSONObject and
+	JSONGetElementType ( $package ; "access_token" ) = JSONString and not IsEmpty ( JSONGetElement ( $package ; "access_token" ) ) and
+	JSONGetElementType ( $package ; "refresh_token" ) = JSONString and not IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) and
+	JSONGetElementType ( $package ; "token_type" ) = JSONString and Exact ( Lower ( JSONGetElement ( $package ; "token_type" ) ) ; "bearer" ) and
+	JSONGetElementType ( $package ; "obtained_at" ) = JSONNumber and ~obtained > 0 and ~obtained = Int ( ~obtained ) and
+	JSONGetElementType ( $package ; "expires_in" ) = JSONNumber and ~lifetime > 0 and ~lifetime = Int ( ~lifetime ) and
+	JSONGetElementType ( $package ; "expires_at" ) = JSONNumber and JSONGetElement ( $package ; "expires_at" ) = ~obtained + ~lifetime and
+	( IsEmpty ( FilterValues ( JSONListKeys ( $package ; "" ) ; "refreshNotBefore" ) ) or
+		( ~deadlineType = JSONNumber and ~deadline ≥ ~obtained and ~deadline = Int ( ~deadline ) ) )
+) ]
+        Exit Loop If [ $isPackageValid and ( IsEmpty ( $rejectedToken ) or $hasLoadedRecord ) ]
+        If [ $hasLoadedRecord ]
+            Set Variable [ $$EXACT.OAUTH.TOKEN ; Value: "" ]
+            Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "No readable complete token package is saved." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        
+        # ────────────────────────────────────────
+        // # MARK: Find the Users credential record
+        # Use the dedicated layout to preserve the caller’s found set. The first Set Field sets a find criterion.
+        # BINDING REQUIRED: choose the layout and stable-key Set Field target. Add the direct stable-key reference in the exact-match check. Bind the same record in EnsureToken and TokenRequest.
+        Set Variable [ $areBindingsReady ; Value: False ]
+        Set Variable [ $userKey ; Value: "" ]
+        If [ not $areBindingsReady or IsEmpty ( $userKey ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CONFIG_REQUIRED" ; "Bind the Users credential layout and fields." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ Get ( WindowMode ) ≠ 0 or Get ( RecordOpenState ) ≠ 0 or Get ( TransactionOpenState ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_CONTEXT_FAILED" ; "Use Browse mode with no caller edits or transaction." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $originalLayoutNumber ; Value: Get ( LayoutNumber ) ]
+        Go to Layout [ <unknown> ]
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_CONTEXT_FAILED" ; "Could not enter the credential layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Enter Find Mode [ Pause: Off ]
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not enter Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Field [  ; "==" & Quote ( $userKey ) ]
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not set the stable-key find criterion." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Perform Find
+        # A native FileMaker find error (including 401 for no matching record) is a binding/data failure. It is unrelated to HTTP 401.
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not find the designated Users credential record." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ Get ( FoundCount ) ≠ 1 or not Exact ( /* BINDING REQUIRED: direct Users stable key */ "" ; $userKey ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_RECORD_INVALID" ; "The stable key must identify exactly one Users record." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        # BINDING REQUIRED: replace the empty expression with the direct encrypted package field.
+        Set Variable [ $$EXACT.OAUTH.TOKEN ; Value: "" /* direct Users encrypted package */ ]
+        Set Variable [ $package ; Value: CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key ) ]
+        # Restore the caller layout before selecting or refreshing a token. A failed restore stops the call.
+        If [ Get ( LayoutNumber ) ≠ $originalLayoutNumber ]
+            Go to Layout [ by number: $originalLayoutNumber ]
+            If [ FMError.Set ]
+                Set Variable [ $r ; Value: Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not restore the caller layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+        End If
+        Set Variable [ $originalLayoutNumber ; Value: "" ]
+        Set Variable [ $hasLoadedRecord ; Value: True ]
+    End Loop
+    Exit Loop If [ not IsEmpty ( Error.Get ) ]
+    
+    # ────────────────────────────────────────
+    // # MARK: Use or renew the access token
+    # Expiry and an API rejection can trigger early renewal. An explicit deadline from Exact always takes precedence.
+    Set Variable [ $now ; Value: Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800 ]
+    Set Variable [ $isUnexpired ; Value: $now < JSONGetElement ( $package ; "expires_at" ) ]
+    # If another session already saved a different, unexpired token, return it for the API retry without a token POST.
+    If [ $isUnexpired and not IsEmpty ( $rejectedToken ) and
+not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) ) ]
+        Set Variable [ $data ; Value: JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString ) ]
+        Exit Loop If [ True ]
+    End If
+    # Keep the current token before the nominal 570-second refresh point if the API has not rejected it.
+    If [ $isUnexpired and IsEmpty ( $rejectedToken ) and
+$now < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
+	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570 ) ]
+        Set Variable [ $data ; Value: JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString ) ]
+        Exit Loop If [ True ]
+    End If
+    # If the existing token is unusable, wait only when Exact explicitly assigned a future Retry-After deadline.
+    If [ JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
+$now < JSONGetElement ( $package ; "refreshNotBefore" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "TOKEN_DEFERRED" ; "Exact has deferred refresh and there is no usable access token." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Perform Script [ "Exact.OAuth.RefreshToken" ; Parameter: Param.Make ( JSONSetElement ( "{}" ;
+	[ "package" ; $package ; JSONObject ] ;
+	[ "rejectedAccessToken" ; $rejectedToken ; JSONString ]
+) ) ]
+    Set Variable [ $r ; Value: Response.Capture ]
+    Set Variable [ $safeChildResponseData ; Value: Let ( [
+	~data = Response.GetData
+] ;
+	If ( JSONGetElementType ( ~data ; "" ) = JSONObject ;
+		JSONSetElement ( "{}" ;
+			[ "accessToken" ; If ( JSONGetElementType ( ~data ; "accessToken" ) = JSONString and not IsEmpty ( JSONGetElement ( ~data ; "accessToken" ) ) ;
+				"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( ~data ; "accessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
+		) ;
+		""
+	)
+) ]
+    If [ not Response.IsOK ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+        Set Variable [ $userMessage ; Value: Response.GetErrorUserMessage ]
+        Set Variable [ $r ; Value: Error.Safe ( "TOKEN.REFRESH_FAILED" ; "Could not renew the Exact access token." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $data ; Value: Response.GetData ]
+    Exit Loop If [ True ]
+End Loop
+
+# ────────────────────────────────────────
+// # MARK: Restore caller context
+# Leave any find or edit started here. Preserve the original failure if cleanup also fails.
+If [ not IsEmpty ( $originalLayoutNumber ) ]
+    If [ Get ( WindowMode ) = 1 ]
+        Enter Browse Mode [ Pause: Off ]
+        If [ FMError.Set and IsEmpty ( Error.Get ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not leave Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        End If
+    End If
+    If [ Get ( LayoutNumber ) ≠ $originalLayoutNumber and Get ( WindowMode ) = 0 and Get ( RecordOpenState ) = 0 ]
+        Go to Layout [ by number: $originalLayoutNumber ]
+        If [ FMError.Set and IsEmpty ( Error.Get ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not restore the caller layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        End If
+    End If
+End If
+# Show the actionable message in FileMaker Pro. A server caller receives the same userMessage in its result.
+If [ not IsEmpty ( Error.GetUserMessage ) and Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) ]
+    Show Custom Dialog [ "Exact Online" ; Error.GetUserMessage ; Buttons: commit=False, label="OK" ]
+    If [ FMError.Set ]
+        Set Variable [ $r ; Value: FMError.Clear ]
+    End If
+End If
+
+# ────────────────────────────────────────
+// # MARK: Log and return
+# Log sanitized snapshots once. The result uses the current framework error state.
+If [ not IsEmpty ( Error.Get ) ]
+    Set Variable [ $data ; Value: "" ]
+    Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
+End If
+# SECURITY: Parent must use Error.Safe and hash only accessToken in the captured result. Keep known safe fields readable and omit unclassified content.
+Exit Script [ Text Result: Response.Make ( $data ) ]

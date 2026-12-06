@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="False" id="61" name="Insert Text"><SelectAll state="False"/><Text>Exact.API.Request
+PURPOSE: Authenticated Exact HTTP worker: obtain a cached token and recover once from the observed authentication rejection.
+	Requires
+			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+	Context
+			- FileMaker Pro or Server, unless the section below restricts execution.
+	Parameters (JSON)
+			- payload.method ("GET" | "POST" | "PUT"): HTTP method.
+			- payload.path (string): /api/v1/2611356/... or /api/v1/current/Me.
+			- payload.query (object, optional): string/number/boolean query values.
+			- payload.body (object, POST/PUT): request JSON.
+			- Parent owns customer-write approval and verification.
+
+	Example
+			{ "payload": { "method": "GET", "path": "/api/v1/current/Me",
+			  "query": { "$select": "CurrentDivision" } }, "trace": {} }
+
+	Result (JSON)
+			- data.httpStatus (number): confirmed final status.
+			- data.body (JSON/text): final response, sensitive; parent must sanitize.
+			- data.headers (object): selected reason/retry/quota header values.
+			- data.transportError (string): empty for a confirmed HTTP response.
+
+	Example
+			{ "schemaVersion": 1, "ok": true, "data": {}, "error": {} }
+	Errors
+			- See Error.Safe calls below for stable codes and actionable user messages.
+	Notes
+			- Plaintext parameters/results: sanitize snapshots before logging.
+	History
+			- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.</Text><Field>$README</Field></Step>
+  <Step enable="True" id="85" name="Allow User Abort"><Set state="False"/></Step>
+  <Step enable="True" id="86" name="Set Error Capture"><Set state="True"/></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$params</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Trace.Init]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="89" name="# (comment)"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Validate destination and request</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Fixed HTTPS origin, fixed sync division. The shared division pause must be bound before enabling this draft.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Param.Payload]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$payload</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $payload ; "" ) ≠ JSONObject]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "Expected a request object." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $payload ; "method" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$method</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $payload ; "path" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$path</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Log the method and known resource path. Omit customer identifiers, query values, and the request body.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ;
+	[ "method" ; Case (
+		Exact ( $method ; "GET" ) ; "GET" ;
+		Exact ( $method ; "POST" ) ; "POST" ;
+		Exact ( $method ; "PUT" ) ; "PUT" ;
+		""
+	) ; JSONString ] ;
+	[ "path" ; Case (
+		Exact ( $path ; "/api/v1/current/Me" ) ; "/api/v1/current/Me" ;
+		Exact ( $path ; "/api/v1/2611356/financial/GLAccounts" ) ; "/api/v1/2611356/financial/GLAccounts" ;
+		Exact ( $path ; "/api/v1/2611356/crm/Accounts" ) ; "/api/v1/2611356/crm/Accounts" ;
+		Exact ( Left ( $path ; Length ( "/api/v1/2611356/crm/Accounts(" ) ) ; "/api/v1/2611356/crm/Accounts(" ) ;
+			"/api/v1/2611356/crm/Accounts(<id omitted>)" ;
+		"<unrecognized path omitted>"
+	) ; JSONString ] ;
+	[ "hasQuery" ; not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "query" ) ) ; JSONBoolean ] ;
+	[ "hasBody" ; not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "body" ) ) ; JSONBoolean ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $payload ; "method" ) ≠ JSONString or not ( Exact ( $method ; "GET" ) or Exact ( $method ; "POST" ) or Exact ( $method ; "PUT" ) ) or
+JSONGetElementType ( $payload ; "path" ) ≠ JSONString or
+not ( Exact ( Left ( $path ; Length ( "/api/v1/2611356/" ) ) ; "/api/v1/2611356/" ) or Exact ( $path ; "/api/v1/current/Me" ) ) or
+PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $path ; ".." ) or PatternCount ( $path ; "%" ) or PatternCount ( $path ; Char ( 13 ) ) or PatternCount ( $path ; Char ( 10 ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_REQUEST" ; "Use an allowed method and a relative API path in the configured division." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Case ( IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "query" ) ) ; "{}" ; JSONGetElement ( $payload ; "query" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$query</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $query ; "" ) ≠ JSONObject or ( $method ≠ "GET" and JSONGetElementType ( $payload ; "body" ) ≠ JSONObject )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_REQUEST" ; "query must be an object; POST/PUT require an object body." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [
+	~keys = JSONListKeys ( $query ; "" ) ; ~i = 1 ; ~result = "" ; ~valid = True
+] ;
+	~i ≤ ValueCount ( ~keys ) and ~valid ;
+	[
+		~key = GetValue ( ~keys ; ~i ) ;
+		~selector = "[" & Quote ( ~key ) & "]" ;
+		~type = JSONGetElementType ( $query ; ~selector ) ;
+		~valid = ~type = JSONString or ~type = JSONNumber or ~type = JSONBoolean ;
+		~result = ~result & If ( ~i > 1 ; "&" ; "" ) & GetAsURLEncoded ( ~key ) & "=" & GetAsURLEncoded ( JSONGetElement ( $query ; ~selector ) ) ;
+		~i = ~i + 1
+	] ;
+	If ( ~valid ; ~result ; "?" )
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$queryString</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Exact ( $queryString ; "?" )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_REQUEST" ; "Query values must be strings, numbers or booleans." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: replace False with the shared division pause check. Leave False until quota stop/resume state is wired. Customer sync must honor that same state.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$areRequestsAllowed</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not $areRequestsAllowed]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "DIVISION_PAUSED" ; "Bind and honor the shared division request pause before sending HTTP." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["https://start.exactonline.nl" & $path & If ( IsEmpty ( $queryString ) ; "" ; "?" & $queryString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$tokenUrl</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Case ( $method ≠ "GET" ; JSONGetElement ( $payload ; "body" ) ; "" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$requestBody</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Get token and send one authenticated request</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>A second attempt is allowed only after the observed 401 authentication rejection. Transport failures and other HTTP outcomes never replay a write.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$attempt</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$tokenPayload</Name></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$attempt + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$attempt</Name></Step>
+  <Step enable="True" id="1" name="Perform Script"><Script id="0" name="Exact.OAuth.EnsureToken"/><Calculation><![CDATA[Param.Make ( $tokenPayload )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.Capture]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+	~data = Response.GetData
+] ;
+	If ( JSONGetElementType ( ~data ; "" ) = JSONObject ;
+		JSONSetElement ( "{}" ;
+			[ "accessToken" ; If ( JSONGetElementType ( ~data ; "accessToken" ) = JSONString and not IsEmpty ( JSONGetElement ( ~data ; "accessToken" ) ) ;
+				"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( ~data ; "accessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
+		) ;
+		""
+	)
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Response.IsOK]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.GetErrorUserMessage]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$userMessage</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "AUTH.TOKEN_FAILED" ; "Could not obtain an Exact access token." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( Response.GetData ; "accessToken" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$accessToken</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( Response.GetData ; "accessToken" ) ≠ JSONString or IsEmpty ( $accessToken )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "TOKEN_RESULT_INVALID" ; "The token worker returned no usable access token." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$headers</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$tokenBody</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nativeCode</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["--request " & $method & " --connect-timeout 10 --max-time 30" &
+" --header " & Quote ( "Authorization: Bearer " & $accessToken ) &
+" --header " & Quote ( "Accept: application/json" ) &
+If ( $method = "POST" ; " --header " & Quote ( "Prefer: return=representation" ) ; "" ) &
+If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json" ) & " --data-binary @$requestBody" ; "" ) &
+" --dump-header $headers"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$httpOptions</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Capture FileMaker’s native status immediately. Strip detailed errors so bearer headers and the request body cannot enter logs.</Text></Step>
+  <Step enable="True" id="160" name="Insert from URL"><SelectAll state="True"/><NoInteract state="True"/><Text/><Field>$tokenBody</Field><Calculation><![CDATA[$tokenUrl]]></Calculation><VerifySSLCertificates state="True"/><CURLOptions><Calculation><![CDATA[$httpOptions]]></Calculation></CURLOptions></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[FMError.GetCode]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nativeCode</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[FMError.Clear]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Substitute ( $headers ; [ Char ( 13 ) & Char ( 10 ) ; ¶ ] ; [ Char ( 10 ) ; ¶ ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$normalizedHeaders</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While (
+	[ ~lineNo = ValueCount ( $normalizedHeaders ) ; ~start = 0 ] ;
+	~lineNo > 0 and ~start = 0 ;
+	[
+		~line = GetValue ( $normalizedHeaders ; ~lineNo ) ;
+		~start = Case ( Exact ( Left ( ~line ; 5 ) ; "HTTP/" ) ; ~lineNo ; 0 ) ;
+		~lineNo = ~lineNo - 1
+	] ;
+	Case ( ~start > 0 ; MiddleValues ( $normalizedHeaders ; ~start ; ValueCount ( $normalizedHeaders ) ) )
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$finalHeaders</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["0123456789"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$digits</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Read the three-digit HTTP status from the final response block. Zero means the status could not be parsed.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[GetValue ( Substitute ( GetValue ( $finalHeaders ; 1 ) ; " " ; ¶ ) ; 2 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$statusText</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Case (
+	Length ( $statusText ) = 3 and Exact ( Filter ( $statusText ; $digits ) ; $statusText ) ;
+	GetAsNumber ( $statusText ) ;
+	0
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$httpStatus</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ;
+	[ "httpStatus" ; $httpStatus ; JSONNumber ] ;
+	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>No final status or an unexplained transport error leaves the request unconfirmed. Stop and reconcile writes before retrying.</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$httpStatus < 200 or $httpStatus > 599 or
+( $nativeCode ≠ 0 and not ( $nativeCode = 1627 and $httpStatus = 401 ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Classify the API response</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Inspect the final HTTP response. Only the confirmed authentication signature permits recovery.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [
+	~i = 2 ; ~result = JSONSetElement ( "{}" ; [ "reason" ; "" ; JSONString ] ; [ "wwwAuthenticate" ; "" ; JSONString ] ; [ "retryAfter" ; "" ; JSONString ] ; [ "rateLimitLimit" ; "" ; JSONString ] ; [ "rateLimitRemaining" ; "" ; JSONString ] ; [ "rateLimitReset" ; "" ; JSONString ] ; [ "rateLimitMinutelyLimit" ; "" ; JSONString ] ; [ "rateLimitMinutelyRemaining" ; "" ; JSONString ] ; [ "rateLimitMinutelyReset" ; "" ; JSONString ] ) ;
+	~names = "reason¶www-authenticate¶retry-after¶x-ratelimit-limit¶x-ratelimit-remaining¶x-ratelimit-reset¶x-ratelimit-minutely-limit¶x-ratelimit-minutely-remaining¶x-ratelimit-minutely-reset" ;
+	~keys = "reason¶wwwAuthenticate¶retryAfter¶rateLimitLimit¶rateLimitRemaining¶rateLimitReset¶rateLimitMinutelyLimit¶rateLimitMinutelyRemaining¶rateLimitMinutelyReset"
+] ;
+	~i ≤ ValueCount ( $finalHeaders ) ;
+	[
+		~line = GetValue ( $finalHeaders ; ~i ) ;
+		~colon = Position ( ~line ; ":" ; 1 ; 1 ) ;
+		~name = Lower ( Trim ( Left ( ~line ; ~colon - 1 ) ) ) ;
+		~index = While ( [ ~n = 1 ] ; ~n ≤ 9 and not Exact ( GetValue ( ~names ; ~n ) ; ~name ) ; [ ~n = ~n + 1 ] ; ~n ) ;
+		~key = GetValue ( ~keys ; ~index ) ;
+		~value = Trim ( Middle ( ~line ; ~colon + 1 ; Length ( ~line ) ) ) ;
+		~result = If ( ~colon > 0 and ~index ≤ 9 ; JSONSetElement ( ~result ; ~key ; List ( JSONGetElement ( ~result ; ~key ) ; ~value ) ; JSONString ) ; ~result ) ;
+		~i = ~i + 1
+	] ;
+	~result
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$responseHeaders</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>The observed invalid-bearer response is HTTP 401 with Bearer authentication and the AuthenticationRequired reason.</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Only that combination triggers one call to EnsureToken with the rejected token. Other HTTP statuses are returned to the caller, except 429.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$httpStatus = 401 and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "reason" ) ) ; "authenticationrequired: authentication required" )
+and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; "bearer" )]]></Calculation></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>A second authentication rejection means the one recovery attempt failed. Stop and ask for manual authorization.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$attempt ≥ 2]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "AUTHORIZATION_REQUIRED" ; "Exact still rejected authentication after recovery." ; "Exact Online authorization could not be renewed. Please authorize again." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>On the next pass, EnsureToken reloads the record and uses a newer bearer token or runs one refresh.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; "rejectedAccessToken" ; $accessToken ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$tokenPayload</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>// Else</Text></Step>
+  <Step enable="True" id="69" name="Else"/>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="89" name="# (comment)"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Return the confirmed HTTP response</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; shared pause persistence remains a required binding.</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>HTTP 429 means Exact is limiting requests. Return a quota error and stop the batch. Neither refresh nor retry here.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$httpStatus = 429]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; stop the batch and persist the shared division pause before any further calls." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>Return the HTTP status and body as received. The endpoint caller decides which status and body confirm success.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "httpStatus" ; $httpStatus ; JSONNumber ] ; [ "body" ; $tokenBody ; If ( JSON.IsValid ( $tokenBody ) ; JSONRaw ; JSONString ) ] ; [ "headers" ; $responseHeaders ; JSONObject ] ; [ "transportError" ; "" ; JSONString ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="89" name="# (comment)"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Log and return</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Log sanitized snapshots once. The result uses the current framework error state.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="164" name="Perform Script on Server"><WaitForCompletion state="False"/><Script id="1330" name="(94000) Creeer foutmelding"/><Calculation><![CDATA[Error.Get]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>SECURITY: The HTTP response body may contain customer data. Parent must use Error.Safe, preserve approved metadata, and hash only identified sensitive fields. Omit unclassified content.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Exact ( Error.GetCode ; "AUTHORIZATION_REQUIRED" ) and Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" )]]></Calculation></Step>
+  <Step enable="True" id="87" name="Show Custom Dialog"><Title><Calculation><![CDATA["Exact Online"]]></Calculation></Title><Message><Calculation><![CDATA[Error.GetUserMessage]]></Calculation></Message><Buttons><Button CommitState="False"><Calculation><![CDATA["OK"]]></Calculation></Button></Buttons></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[FMError.Clear]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="103" name="Exit Script"><Calculation><![CDATA[Response.Make ( $data )]]></Calculation></Step>
+</fmxmlsnippet>

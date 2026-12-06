@@ -1,0 +1,68 @@
+# Install the Exact OAuth scripts and replace the shared callback
+
+Work in a test copy of the hosted FileMaker file. Create the Exact script targets shown below. Replace only the steps inside the existing `ProcessAuthExternal` script so the browser callback keeps its current target and script name. The [script index](INDEX.md#new-and-updated-scripts) links to the XML and readable steps for each script.
+
+Before pasting, install `Error.Safe` from [its source](../../../../agent/custom_functions/error-safe/error-safe.fmfn), with all six parameters in the documented order, and update `Error.Get` plus `Error.GetID`, `Error.GetCode` and `Error.GetUserMessage` from their sources under `filemaker/error-framework/custom-functions/`. See [the corrected Error.Get source](../../../../filemaker/error-framework/custom-functions/Error.Get.txt). The old Error.Get returned an empty JSON object, which made Response.Make misclassify success. Confirm that the file has the remaining error framework custom functions and the existing `GoogleOauthResponseVars` parser. The credential layout transaction check requires FileMaker 19.6.1 or later. [Error framework](../../../../agent/docs/knowledge/error-framework.md) · [Claris transaction state](https://help.claris.com/en/pro-help/content/get-transactionopenstate.html)
+
+## Back up the current callback
+
+1. In Script Workspace, open the live version of `ProcessAuthExternal` in the file you are preparing to update.
+2. Click in the steps pane, select all steps with **⌘A**, and copy with **⌘C**. Save the copied steps to a local, Git-ignored backup from the repository root.
+
+   ```sh
+   python3 agent/scripts/clipboard.py read agent/sandbox/ProcessAuthExternal-before-exact.xml
+   ```
+
+3. Keep the backup for rollback. Compare its Google branch with the [reference export](existing/0649-processauthexternal.xml) and carry forward any local differences when adding the Exact route.
+
+## Install the Exact OAuth custom functions
+
+In **File > Manage > Custom Functions**, create [ExactOAuthStatePrefix](../custom-functions/ExactOAuthStatePrefix.fmfn)
+and [ExactOAuthClientId](../custom-functions/ExactOAuthClientId.fmfn) without parameters. Set the public app
+ID in the latter. Verify that authorized Pro and Server sessions share the same `EncryptionKey` value.
+Use the existing Google authorization URL builder and Google token script result.
+
+## Paste the scripts in order
+
+| Order | Target in Script Workspace | Steps |
+|---:|---|---|
+| 1 | `Exact.OAuth.TokenRequest` | [Shared token POST and save](new-and-updated/Exact.OAuth.TokenRequest.xml) |
+| 2 | `Exact.OAuth.RefreshToken` | [Renew a saved pair](new-and-updated/Exact.OAuth.RefreshToken.xml) |
+| 3 | `Exact.OAuth.ExchangeCode` | [Complete browser consent](new-and-updated/Exact.OAuth.ExchangeCode.xml) |
+| 4 | `Exact.OAuth.EnsureToken` | [Select a usable token](new-and-updated/Exact.OAuth.EnsureToken.xml) |
+| 5 | `Exact.OAuth.Authorize` | [Open browser consent](new-and-updated/Exact.OAuth.Authorize.xml) |
+| 6 | `Exact.API.Request` | [HTTP worker draft](new-and-updated/Exact.API.Request.xml). The shared pause binding remains pending. |
+| 7 | Existing `ProcessAuthExternal` | [Shared callback with the Exact route added](new-and-updated/ProcessAuthExternal.xml) |
+
+For each row, load its XML into the FileMaker clipboard. For example, from the repository root on the Mac running FileMaker Pro:
+
+```sh
+python3 agent/scripts/clipboard.py write projects/exact-online-sync/filemaker/scripts/new-and-updated/Exact.OAuth.EnsureToken.xml
+```
+
+Paste with **⌘V** into the target script's steps pane. For the existing callback, select its current steps with **⌘A**, delete them, then paste the replacement. Save each script before moving to the next row. If the callback differs from the exported Gmail baseline, carry forward any local changes before saving the replacement. Resolve any missing **Perform Script** targets against the script names above. In the callback, confirm the Exact target is `Exact.OAuth.ExchangeCode` and the existing Google exchange and account-list references still resolve.
+
+## Bind and verify before use
+
+1. In **Manage Database**, make a dedicated occurrence of the existing Users table and a form layout based on it. Use a layout without navigation or commit triggers and keep this occurrence off ordinary user layouts so a find preserves their found sets.
+2. In **EnsureToken** and **TokenRequest** select that same direct layout and stable-key find field. Bind the stable key value and direct stable-key verification calculation. In **EnsureToken**, select the direct package read field in the marked calculation. In **TokenRequest**, bind the direct encrypted package read used for rejected-token comparison and select that same field as the write target. Set `$areBindingsReady` to True in each after binding. In **TokenRequest**, bind the protected app secret. If a distinct scheduling account is used, set it in both scripts.
+3. Verify that the HTTPS handler rejects duplicate callback parameters and mixed success/error data, and that the FileMaker parser accepts a state-only denial. With synthetic values, inspect the framework log from an invalid callback or failed token request and the plaintext result and hashed parent error snapshots from a successful token check. Review the existing Google token script’s diagnostic paths separately.
+4. Run the callback and refresh acceptance cases in the test copy, including a Gmail round-trip. Record the observed results before applying the replacement to the hosted file. [Acceptance tests](../tests/TEST_CASES.md#exactoauthauthorize)
+
+## Restore the previous callback
+
+If you need to roll back, load the backup from the first section with `python3 agent/scripts/clipboard.py write agent/sandbox/ProcessAuthExternal-before-exact.xml`. Open the same `ProcessAuthExternal` script, replace its steps with the backup and save. Suspend Exact authorization and refresh until the updated callback is ready. Start a fresh Google attempt and test the restored callback. If an Exact token exchange was interrupted, use the [credential recovery procedure](../Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery).
+
+## New function export and safe activation
+
+Create Error.Safe manually from the .fmfn calculation body (omit its leading documentation comment
+only if preferred). The source is complete, but its FileMaker clipboard XML export is pending:
+repository rules require an actual custom-function export, not an inferred XML wrapper. After
+creation, copy the function and save its XMFN export beside the .fmfn source as `error-safe.xml`.
+This update does not claim installation. Test the Error.Safe/Response.Make calculations in the
+acceptance checklist before enabling OAuth. Verify bindings in a test copy; placeholders fail closed.
+
+HTTP callers must honor remaining/reset headers and persist shared quota state before another
+request; the new HTTP draft stops on 429 but does not implement that persistence. Do not change
+`$areRequestsAllowed` to an unconditional True for production use. Automatic authentication
+recovery is implemented in the draft; its FileMaker execution remains pending.

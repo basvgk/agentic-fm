@@ -12,3 +12,4 @@ local/
 
 # Raw local FileMaker reference export; sanitized split copies are versionable.
 filemaker/scripts/gmail-scripts/scripts-combined.xml
+filemaker/scripts/existing/scripts-combined.xml

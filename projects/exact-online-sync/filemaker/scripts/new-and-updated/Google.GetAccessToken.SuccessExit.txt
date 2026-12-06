@@ -1,7 +1,0 @@
-# PURPOSE: Confirm successful OAuth exchange to the shared callback. Replace the final success exit in (0102).
-# Browser callback callers request an explicit success marker. Other callers keep the legacy result.
-Exit Script [ Text Result: If ( JSONGetElementType ( $scriptparameters ; "callbackResponse" ) = JSONBoolean and
-	JSONGetElement ( $scriptparameters ; "callbackResponse" ) ;
-	JSONSetElement ( $return ; "ok" ; True ; JSONBoolean ) ;
-	$return
-) ]

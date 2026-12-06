@@ -1,16 +1,28 @@
 # FileMaker sync flow
 
-Design pending implementation. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv) · [FileMaker acceptance tests](tests/TEST_CASES.md)
+OAuth/cache scripts and the HTTP authentication-recovery draft are ready for review and binding. Shared quota persistence and customer sync remain in design. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [FileMaker script index](scripts/INDEX.md) · [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv) · [FileMaker acceptance tests](tests/TEST_CASES.md)
 
 ## Authorize and call Exact
 
 See the [OAuth authorization flow](Exact%20Online%20OAuth%20authorization%20flow.md) for the production callback, shared dispatcher, credential storage and implementation placeholders.
 
-1. Route every Exact REST request, including readback and diagnostics, through the server-side `Exact.API.Request`. After validating the request and checking the shared division pause, call `Exact.OAuth.EnsureToken` in the same server session before sending HTTP. The token exchange and refresh POSTs use the token endpoint directly, so the token check cannot call itself.
-2. `Exact.OAuth.EnsureToken` finds the configured `exact-online` user record by stable key and decrypts and validates the package. A missing, unreadable or unusable package requires authorization or storage recovery. An operation in progress defers the API call. An uncertain prior exchange blocks API work until recovery.
-3. Use the saved `refreshNotBefore` for the current token pair, or `obtained_at + 570` seconds. Before that time, reuse the access token if `now < expires_at`; otherwise defer. At or after that time, acquire the [shared credential guard](Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery), reread and decrypt the current package under lock, and check the deadline again. If refresh is still due, send one refresh request with the latest saved refresh token. Commit the complete replacement package and clear the previous pair's deadline before using the replacement access token.
-4. On an [early refresh rejection](../docs/EXACT_API.md#authorization), keep the current pair and save a valid `Retry-After` deadline. When the header is missing or invalid, retain a future saved deadline or defer refresh until the later of `expires_at` and 60 seconds after receiving the rejection. Reuse the current access token only while it is valid. Other refresh failures end the current API attempt. A definitive credential rejection requires reauthorization. An uncertain exchange or failed save follows the credential recovery rule.
-5. On success, the token check returns only the usable access token as private child data to `Exact.API.Request`. The request uses it for the bearer header and keeps it out of its caller-facing result. Mark the private result and framework logging paths for manual redaction as specified in the authorization flow. Send no REST request when the token check fails or defers.
+1. Route Exact REST through `Exact.API.Request`. Its draft validates the fixed HTTPS destination,
+   method/path/query/body and calls the token worker in the same session. Bind the shared division
+   pause before enabling it; quota persistence and business sync are still pending.
+2. EnsureToken reads the encrypted session cache first. Only missing/invalid data or a rejected API
+   token loads the package directly from the Users record. Missing/invalid saved data requires
+   manual authorization. A newly issued pair overwrites the old data without validating the old JSON.
+3. Before saved `refreshNotBefore`, or otherwise `obtained_at + 570`, reuse an unexpired access token.
+   At/after the deadline refresh automatically. Local expiry or a rejected API token bypasses the nominal 570-second threshold, but never an explicit saved early-refresh deadline. Token exchanges must not overlap; there is no marker
+   or explicit refresh lock. See the [cache/recovery design](Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery).
+4. On early refresh (HTTP 400), retain the pair and persist Retry-After as a deadline. Without a valid
+   header retain a future override, otherwise use Max(expires_at, receipt + 60). Never reuse an API-rejected
+   token, even if its local expiry is in the future. New pairs clear the previous override.
+5. On the observed API 401 signature, reload/recover once and retry once. Definitive token rejection
+   returns an actionable manual-authorization message. Temporary service failures/early refresh are
+   separate outcomes. No automatic replay follows uncertain HTTP writes or token exchanges.
+6. Successful ensure data is plaintext `{ "accessToken": "..." }`. Parents must hash sensitive
+   parameter/result values before Error.Safe. Record and session-cache packages remain encrypted.
 
 ## Sync one customer
 
@@ -42,18 +54,21 @@ On readback, verify GUID, code, mapped values and `Status: "C"` on create. Updat
 
 | Proposed script | Contract |
 |---|---|
-| `ProcessAuthExternal` | Existing FileMaker Pro entry point. Keep the name and dispatch validated Exact callbacks to server completion. Preserve the successful Gmail path and protect it with a match against its pending state. |
-| `Exact.OAuth.Authorize` | Start in FileMaker Pro and open the browser after the server prepares the pending attempt. Server operations prepare, complete or cancel the attempt. Completion returns an authorization outcome after the encrypted package is committed. |
-| `Exact.OAuth.EnsureToken` | Child of `Exact.API.Request`. Read and decrypt the user-record package, check expiry and perform serialized refresh when due. Return the usable access token privately or a safe deferred or blocked outcome. |
+| `ProcessAuthExternal` | Existing FileMaker Pro entry point. Dispatch the plaintext Exact callback to the worker in the same session and route Google callbacks through the Gmail path. |
+| `Exact.OAuth.Authorize` | Create the session-local Exact attempt in FileMaker Pro and open browser consent. |
+| `Exact.OAuth.EnsureToken` | Read the cache or record and select an access token. Call RefreshToken when due. |
+| `Exact.OAuth.RefreshToken` | Request renewal and determine whether the returned token can be used. |
+| `Exact.OAuth.ExchangeCode` | Validate and consume the callback state and exchange the initial code. |
+| `Exact.OAuth.TokenRequest` | Shared token endpoint request, HTTP classification and direct record save. |
 | `Exact.API.Request` | Accept method, relative path, query object and optional body. Validate inputs and destination. Use native Insert from URL/cURL. Private HTTP result has numeric `httpStatus` or null, `body` as JSON/text/null, relevant `headers` as text, and a safe `transportError` that preserves any known final status. Capture Reason, Retry-After and all quota headers case insensitively. The caller validates the exact status and JSON shape for the command and rejects unexpected responses. |
 | `Exact.Account.Sync` | Sync one CRM record by permanent key using the flow above. |
 | `Exact.Account.SyncPending` | Add when scheduling is needed. Find `exact_UpdateRequired = 1`, apply eligibility and blocking checks, and use the same single-record routine serially. Reuse server locking and scheduling or use one small durable lock shared by manual and scheduled runs. |
 
-Use three Exact sync and HTTP scripts and two Exact OAuth scripts, with refresh inside the token check. Reuse the existing callback entry point and suitable calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
+See the [OAuth call diagram](Exact%20Online%20OAuth%20authorization%20flow.md#script-calls). Customer sync scripts remain in design. Reuse the existing callback entry point and suitable calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
 
-The private `headers` keys are `reason`, `retryAfter`, `rateLimitLimit`, `rateLimitRemaining`, `rateLimitReset`, `rateLimitMinutelyLimit`, `rateLimitMinutelyRemaining` and `rateLimitMinutelyReset`. An empty header value means absent. An empty `transportError` means the exchange completed. A complete zero-match lookup has `httpStatus` 200 and `body` equal to `{"d":[]}`.
+The private `headers` keys are `wwwAuthenticate`, `reason`, `retryAfter`, `rateLimitLimit`, `rateLimitRemaining`, `rateLimitReset`, `rateLimitMinutelyLimit`, `rateLimitMinutelyRemaining` and `rateLimitMinutelyReset`. An empty header value means absent. An empty `transportError` means the exchange completed. A complete zero-match lookup has `httpStatus` 200 and `body` equal to `{"d":[]}`.
 
-Use `Param.Make`, `Response.Capture`, `Response.Make` and immediate native error capture with `FMError.Set`. Keep raw token responses and full customer bodies inside the operation that uses them. Pass safe request references across logged boundaries. Return `ok: false` with a stable error code and safe context for actual failures, using the existing logger. A successful sync returns `{"schemaVersion":1,"ok":true,"data":{"outcome":"synced"},"error":{}}`. [FileMaker error framework](../../../agent/docs/knowledge/error-framework.md) · [Insert from URL](https://help.claris.com/en/pro-help/content/insert-from-url.html) · [cURL options](https://help.claris.com/en/pro-help/content/curl-options.html)
+Use `Param.Make`, `Response.Capture`, `Response.Make` and immediate native error capture with `FMError.Set`. Keep raw token responses and full customer bodies inside the operation that uses them. Pass plaintext business inputs/results where needed; create sanitized error snapshots with Error.Safe. Return `ok: false` with a stable error code and safe context for actual failures, using the existing logger. A successful sync returns `{"schemaVersion":1,"ok":true,"data":{"outcome":"synced"},"error":{}}`. [FileMaker error framework](../../../agent/docs/knowledge/error-framework.md) · [Insert from URL](https://help.claris.com/en/pro-help/content/insert-from-url.html) · [cURL options](https://help.claris.com/en/pro-help/content/curl-options.html)
 
 | FileMaker field | Type and purpose |
 |---|---|
@@ -66,6 +81,6 @@ Keep the existing CRM customer code field as the sole code field.
 
 ## Implementation order
 
-1. **Phase 3 — Authorization and HTTP.** Bind the user-record and server configuration placeholders. Test the updated dispatcher with the existing callback parser for Exact and Gmail, then test exchange, decryption, refresh and denied or expired authorization on FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET through the normal API path.
-2. **Phase 4 — Single-record sync.** Confirm the schema and prove verification, conflict recovery and detection of intervening CRM changes. Repeat runs must skip unchanged data, avoid duplicate creation and leave unmapped Exact values intact. Use the [FileMaker acceptance cases](tests/TEST_CASES.md). Save one XML file per script in `scripts/` and use the FileMaker install workflow after review. The eleven sanitized Gmail scripts are reference exports.
+1. **Phase 3 — Authorization and HTTP.** Bind the direct credential targets, app configuration and shared division-pause placeholders. Install Error.Safe and the corrected Error.Get source. Test the updated dispatcher with the existing callback parser for Exact and Gmail, then test exchange, decryption, refresh and denied or expired authorization on FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET through the normal API path.
+2. **Phase 4 — Single-record sync.** Confirm the schema and prove verification, conflict recovery and detection of intervening CRM changes. Repeat runs must skip unchanged data, avoid duplicate creation and leave unmapped Exact values intact. Use the [FileMaker acceptance cases](tests/TEST_CASES.md). Save one XML file per script in `scripts/new-and-updated/` and use the [replacement guide](scripts/REPLACE_INSTRUCTIONS.md) after review.
 3. **Phase 5 — Schedule and rollout.** Select the interval using requirements and API limits. Show due and blocked status per customer, and document lock/crash and manual conflict recovery. Pilot a small approved set of existing customers and inspect both systems after each write. Enable new customers and the schedule only after a successful pilot. Disable CSV import after pilot approval. To roll back, disable the schedule, review unresolved issues and resume CSV import deliberately.

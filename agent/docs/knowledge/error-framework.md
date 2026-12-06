@@ -19,7 +19,8 @@ the implementation of `FMError.Set` itself.
 In the VanGenabeek solution, the logger is `(94000) Creeer foutmelding`,
 script ID `1330`. The calls below pass `Error.Get` and set Wait for completion
 to Off. Rebind the script reference when porting the templates to another
-solution.
+solution. Apply the sensitive input exception below when the log snapshot can
+contain plaintext.
 
 ## Required custom functions
 
@@ -36,7 +37,7 @@ functions and logger exist when a solution export or context is available.
 FMError.Set, FMError.Get, FMError.GetCode, FMError.Clear, FMError.SetCompleteError
 Trace.Init, Trace.Get, Trace.ScriptEnd
 Environment.Get, RecordContext.Get
-Error.Make, Error.Get, Error.GetID, Error.GetCode, Error.GetUserMessage
+Error.Make, Error.Safe, Error.Get, Error.GetID, Error.GetCode, Error.GetUserMessage
 Param.Make, Param.Payload
 Response.Make, Response.Capture, Response.Get, Response.IsOK,
 Response.GetData, Response.GetError, Response.GetErrorCode,
@@ -63,6 +64,7 @@ getter. Do not assign or read `$_error`, `$_FMError`, `$_trace`,
 | `Trace.ScriptEnd` | none | Returns the current trace extended with `timeEndMs`, `sessionID` from `$$SESSION.CURRENT.ID`, and an `Environment.Get` snapshot. Pass its result as the parameter to the PSOS logging call. |
 | `Environment.Get`, `RecordContext.Get` | none | Return a current environment or record/found-set snapshot. |
 | `Error.Make` | code, message, userMessage, context object | Creates the log-ready error, sets internal error state, and returns it. Call as `$r`; read only through the `Error.Get*` accessors. |
+| `Error.Safe` | Error.Make arguments plus safeParameter, safeChildResponseData | Calls Error.Make, replaces both snapshots, sets internal error state, returns sanitized error. Caller hashes sensitive values. |
 | `Error.Get`, `Error.GetID`, `Error.GetCode`, `Error.GetUserMessage` | none | Return the current script's complete log-ready error, its human-reportable ID, application code, or user-facing message; return an empty value when no error exists. |
 | `Param.Make` | business JSON value or plain text | Returns a child-parameter envelope with separate `payload` and `trace` values; valid JSON retains its type and plain text is preserved. Use directly as the child call parameter. |
 | `Param.Payload` | none | Returns the current script parameter's business `payload` value, preserving JSON or plain text; returns empty when unavailable. |
@@ -172,8 +174,7 @@ and logging branches for outcomes that cannot affect the requested result.
 
 ## Application errors and logging
 
-Every failure made by the current script must have its own stable application
-code and be created where it is detected with:
+Every failure must have a stable application code and be created where detected. Use Error.Safe for sensitive snapshots (see below); otherwise use:
 
 ```text
 Set Variable [ $r ; Error.Make ( code ; message ; userMessage ; $context ) ]
@@ -187,7 +188,7 @@ root of the log-only object. Objects and arrays are embedded as `JSONRaw`; all
 other values are embedded as `JSONString`. `message` is developer-facing;
 `userMessage` is optional and must never cause a dialog automatically.
 
-Do not mutate framework error state before logging and do not put a nested
+Do not mutate framework error state directly; use Error.Safe at creation for sanitized snapshots and do not put a nested
 child error in the error object. A logger integration must not replace the
 current script's internal error state.
 
@@ -203,6 +204,28 @@ Perform Script on Server [ "(94000) Creeer foutmelding" ; Parameter: Error.Get ;
 End If
 Exit Script [ Response.Make ( $data ) ]
 ```
+
+## Sensitive script boundaries
+
+- Parameters and results may cross script boundaries as plaintext. Persistent credentials and
+  session credential caches remain encrypted.
+- For sensitive input/results, scripts must prepare `$safeParameter` and `$safeChildResponseData`
+  before error creation. Preserve useful JSON structure; replace each sensitive value with
+  `"[hashed] " & HexEncode ( CryptDigest ( value ; "SHA256" ) )`. Identical input yields identical
+  fingerprints.
+- Use `Error.Safe ( errorCode ; message ; userMessage ; context ; safeParameter ; safeChildResponseData )`
+  instead of Error.Make in these scripts. It calls Error.Make, replaces the two root snapshots,
+  updates internal framework state, and returns the sanitized object. It does not read Error.Get
+  to create the error, hash automatically, or change the actual business parameter/result.
+- Hash individual fields only. Keep known safe fields readable and omit unclassified fields or
+  unparseable input. Never hash an entire parameter, result, callback URL or body as a fallback.
+  An empty snapshot stays empty. Script code never edits private $_error.
+- A child returning sensitive data MUST place a clear SECURITY comment beside Exit Script:
+  parent must sanitize captured childResponseData before error logging. Parents must do this
+  even after a successful child result if a later parent operation fails.
+- Keep context, messages and trace free of plaintext secrets. Error.Safe only replaces two
+  snapshots. Immediately capture HTTP native errors, retain safe numeric diagnostics and clear
+  potentially sensitive details before creating the application error. Log Error.Get once after cleanup.
 
 ## $context Handling
 

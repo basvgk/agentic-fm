@@ -6,12 +6,13 @@ The XML files contain pasteable script steps. The text files show the same steps
 
 | FileMaker script | Action | Readable steps | Pasteable XML |
 |---|---|---|---|
-| `Exact.OAuth.Credentials` | Create direct-bound credential read/write helper. | [Script steps](new-and-updated/Exact.OAuth.Credentials.txt) | [XML](new-and-updated/Exact.OAuth.Credentials.xml) |
 | `Exact.API.Request` | HTTP/authentication recovery draft; shared quota binding remains pending. | [Script steps](new-and-updated/Exact.API.Request.txt) | [XML](new-and-updated/Exact.API.Request.xml) |
-| `Exact.OAuth.EnsureToken` | Create cache-first callback completion and automatic refresh worker. | [Script steps](new-and-updated/Exact.OAuth.EnsureToken.txt) | [XML](new-and-updated/Exact.OAuth.EnsureToken.xml) |
+| `Exact.OAuth.EnsureToken` | Select from cache or record and call RefreshToken only when needed. | [Script steps](new-and-updated/Exact.OAuth.EnsureToken.txt) | [XML](new-and-updated/Exact.OAuth.EnsureToken.xml) |
+| `Exact.OAuth.RefreshToken` | Renew a saved pair and return a usable access token or deferral. | [Script steps](new-and-updated/Exact.OAuth.RefreshToken.txt) | [XML](new-and-updated/Exact.OAuth.RefreshToken.xml) |
+| `Exact.OAuth.ExchangeCode` | Complete a matched browser callback and confirm the initial token save. | [Script steps](new-and-updated/Exact.OAuth.ExchangeCode.txt) | [XML](new-and-updated/Exact.OAuth.ExchangeCode.xml) |
+| `Exact.OAuth.TokenRequest` | Private shared Exact token POST, HTTP classification and package save. | [Script steps](new-and-updated/Exact.OAuth.TokenRequest.txt) | [XML](new-and-updated/Exact.OAuth.TokenRequest.xml) |
 | `Exact.OAuth.Authorize` | Create the FileMaker Pro entry point for browser consent. | [Script steps](new-and-updated/Exact.OAuth.Authorize.txt) | [XML](new-and-updated/Exact.OAuth.Authorize.xml) |
 | `ProcessAuthExternal` | Replace the steps in the existing shared callback. | [Script steps](new-and-updated/ProcessAuthExternal.txt) | [XML](new-and-updated/ProcessAuthExternal.xml) |
-| `(0102) Get Access Token ( paramJSON )` | Replace the final success exit to acknowledge callbacks that request an explicit success result. | [Script steps](new-and-updated/Google.GetAccessToken.SuccessExit.txt) | [XML](new-and-updated/Google.GetAccessToken.SuccessExit.xml) |
 
 ## Existing Google and Gmail scripts
 

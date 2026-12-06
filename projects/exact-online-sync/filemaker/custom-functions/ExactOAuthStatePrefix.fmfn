@@ -1,0 +1,8 @@
+/*
+Function: ExactOAuthStatePrefix
+Parameters: none
+Purpose: Prefix for Exact Online OAuth state in the browser request and callback.
+Returns: Case-sensitive URL-safe text, including the separator.
+Dependencies: none. Available to FileMaker Pro and Server.
+*/
+"eo1."

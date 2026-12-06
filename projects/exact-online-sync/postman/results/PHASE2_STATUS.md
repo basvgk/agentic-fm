@@ -26,7 +26,7 @@ Results through 1 December 2026, from user-reported Postman runs. Requests 01–
 | Initial OAuth and customer reads | Authorization, current division lookup, Sales-only account list and Sales-only lookup by trimmed code passed. The two Sales-only requests asserted an array at `d.results`. See the [read-only collection](../Exact.read-only.postman_collection.json). |
 | Create with an occupied code | HTTP status code `201`. Exact created a second account with the next automatic code. The original account stayed unchanged. |
 | Create without `Status: "C"` | With `IsSales: true` alone, Exact created an account that did not appear under Sales relations. |
-| Early refresh | `Reason: TooEarlyToRefreshTokens: Rate limit exceeded: access_token not expired`, body error `access_denied`, and observed `Retry-After: 454`. No numeric HTTP status was recorded in the supplied findings. |
+| Early refresh | `Reason: TooEarlyToRefreshTokens: Rate limit exceeded: access_token not expired`, body error `access_denied`, and observed `Retry-After: 454`. HTTP 400 was subsequently confirmed by the user on 6 December 2026. |
 | Division quota headers | Daily limit `5000`, remaining `4995`, reset `1796169600000` UTC epoch ms (2026-12-02 00:00 UTC). Minute limit `60`, remaining `57`, reset `1796111700000` UTC epoch ms (2026-12-01 07:55 UTC). Five daily calls and three calls in that minute had been consumed. |
 
 Phase 2 parsers accepted several JSON shapes while checking values. The user subsequently confirmed the endpoint-specific shapes and exact success status codes below. [API contracts](../../docs/EXACT_API.md#rest-commands)
@@ -173,3 +173,27 @@ HTTP status code `500`.
   }]
 }
 ```
+
+## OAuth negative tests — 6 December 2026
+
+User-reported manual Postman results. The first refresh-negative attempt used GET by mistake;
+its `400 invalid_request` is not evidence about the POST refresh contract. The following results
+use **POST** `/api/oauth2/token`, No Auth, `Content-Type: application/x-www-form-urlencoded`,
+`Accept: application/json`, and body keys `grant_type=refresh_token`, `refresh_token`,
+`client_id`, `client_secret`. Credentials belong to the separate TestPostman registration.
+Only the named input varied; no credential values are recorded.
+
+| Case | Observed result | Interpretation |
+|---|---|---|
+| GET `/api/v1/current/Me?$select=CurrentDivision`, `Authorization: Bearer <deliberately invalid token>`, `Accept: application/json` | HTTP 401; `WWW-Authenticate: Bearer`; `Reason: AuthenticationRequired: Authentication required`; no Retry-After; body reported not applicable | Attempt token recovery once; retry the rejected API request once after recovery. |
+| POST with old, described as long-expired refresh token; valid client credentials | HTTP 400; body `{"error":"invalid_grant","error_description":"Token is not allowed, because of invalid or empty chainId"}`; two Reason header entries reported: `Unknown: 'Token is not allowed'` and `'because of invalid or empty chainId'`; no WWW-Authenticate or Retry-After | Refresh rejected; manual authorization required. This does not isolate expiry from prior consumption/revocation. |
+| POST with a random refresh-token string | HTTP 400; body `{"error":"invalid_request","error_description":"Handle could not be extracted"}`; no WWW-Authenticate, Reason or Retry-After | Malformed refresh token; inspect request/configuration and require authorization if no usable credential remains. |
+| POST with empty client_id | HTTP 400; remaining response details not supplied | Configuration failure. Do not infer a body/error code. |
+| POST with empty client_secret | HTTP 401; remaining response details not supplied | Configuration failure. Do not infer a body/error code. |
+| Refresh too early | User confirmed HTTP 400. Previously recorded Reason prefix `TooEarlyToRefreshTokens:`, body error `access_denied` with `access_token not expired`, Retry-After `454` | Preserve pair and defer refresh to the receipt time plus Retry-After; use current access token only if still accepted and unexpired. |
+
+Successful authorization and refresh remain user-reported passes above. FileMaker installation,
+cache behavior, Error.Safe execution, and automatic 401 recovery have not yet been executed.
+Natural access-token expiry has not been separately captured. A generic 4xx is not sufficient
+to distinguish expired credentials, malformed input, missing app credentials, early refresh,
+division permissions, or quota exhaustion.

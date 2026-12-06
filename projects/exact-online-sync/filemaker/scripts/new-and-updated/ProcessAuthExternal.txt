@@ -1,0 +1,143 @@
+// Insert Text [ Target: $README ; “ProcessAuthExternal
+PURPOSE: Dispatch Exact browser callbacks while preserving the original Google callback result.
+	Requires
+			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+	Context
+			- FileMaker Pro or Server, unless the section below restricts execution.
+	Parameters (text)
+			- Raw fmp callback text for GoogleOauthResponseVars. Exact callbacks carry state and optional code.
+
+	Example
+			<fmp callback text>
+
+	Result (JSON)
+			- Exact: data.provider \"exact\", data.outcome \"authorized\" or \"cancelled\".
+			- Google: existing callback result.
+
+	Example
+			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"provider\": \"exact\", \"outcome\": \"cancelled\" }, \"error\": {} }
+	Errors
+			- See Error.Safe calls below for stable codes and actionable user messages.
+	Notes
+			- Plaintext parameters/results: sanitize snapshots before logging.
+	History
+			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.” ]
+
+# ────────────────────────────────────────
+// # MARK: Identify the provider
+# Use the current callback parser once. Exact states carry their own prefix. All other callbacks follow the existing Google path.
+Set Variable [ $url ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $accountName ; Value: $$GOOGLE.AUTH.PROCESS.ACCOUNTNAME ]
+Set Variable [ $code ; Value:  ]
+Set Variable [ $state ; Value:  ]
+Set Variable [ $variableError ; Value: GoogleOauthResponseVars ( $url ) ]
+Set Variable [ $exactPrefix ; Value: ExactOAuthStatePrefix ]
+If [ IsEmpty ( $exactPrefix ) or Exact ( $exactPrefix ; "?" ) or
+not Exact ( Left ( $state ; Length ( $exactPrefix ) ) ; $exactPrefix ) ]
+    # Legacy Google continuation. Preserve its script parameter, account-list refresh and return value.
+    If [ $variableError or IsEmpty ( $code ) ]
+        Exit Script [ Text Result: False ]
+    End If
+    
+    #  Check the state of the request.
+    If [ not IsEmpty ( $state ) ]
+        Set Variable [ $validState ; Value: $state = $$GOOGLE.AUTH.STATE ]
+    End If
+    
+    # doorgaan met aanvraag access token
+    Set Variable [ $subscriptParameter ; Value: JSONSetElement ( "" ; [
+
+"accessCode" ; $code ; JSONString
+//add more if required
+
+]
+) ]
+    Perform Script [ "(0102) Get Access Token ( paramJSON )" ; Parameter: $subscriptParameter ]
+    
+    
+    #  REFRESH GOOGLE ACCOUNTS LIJST INDIEN OP LAYOUT GOOGLE ACCOUNTS
+    If [ ObjectLayoutID ( Get ( LayoutName ) ; "" ) = 237  //Google accounts ]
+        Perform Script [ "(0105b) Ophalen ingelogde google accounts" ]
+    End If
+    
+    #  EXIT SCRIPT WITH RESULT FROM SUBSCRIPT
+    Exit Script [ Text Result: Get ( ScriptResult ) ]
+End If
+Allow User Abort [ Off ]
+Set Error Capture [ On ]
+Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $r ; Value: Trace.Init ]
+Set Variable [ $data ; Value: "" ]
+Set Variable [ $context ; Value: "{}" ]
+Set Variable [ $safeParameter ; Value: JSONSetElement ( "{}" ;
+	[ "provider" ; "exact" ; JSONString ] ;
+	[ "state" ; If ( not IsEmpty ( $state ) ;
+		"[hashed] " & HexEncode ( CryptDigest ( $state ; "SHA256" ) ) ; "" ) ; JSONString ] ;
+	[ "code" ; If ( not IsEmpty ( $code ) ;
+		"[hashed] " & HexEncode ( CryptDigest ( $code ; "SHA256" ) ) ; "" ) ; JSONString ]
+) ]
+Set Variable [ $safeChildResponseData ; Value: "" ]
+Loop
+    
+    # ────────────────────────────────────────
+    // # MARK: Handle the Exact callback
+    # Reject an invalid callback. A matching denial consumes the pending state without making an HTTP request.
+    If [ $variableError or Exact ( $variableError ; "?" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_CALLBACK" ; "Could not parse the Exact callback." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ not Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) or not Exact ( Get ( AccountName ) ; "exact-online" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "EXACT_SESSION_REQUIRED" ; "Use the initiating FileMaker Pro session as exact-online." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ not Exact ( $state ; $$EXACT.OAUTH.PENDING ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PENDING_STATE" ; "The Exact callback does not match the initiating session." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ IsEmpty ( $code ) ]
+        Set Variable [ $$EXACT.OAUTH.PENDING ; Value: "" ]
+        Set Variable [ $outcome ; Value: "cancelled" ]
+        # // Else
+    Else
+        Perform Script [ "Exact.OAuth.ExchangeCode" ; Parameter: Param.Make ( JSONSetElement ( "{}" ;
+	[ "state" ; $state ; JSONString ] ;
+	[ "code" ; $code ; JSONString ]
+) ) ]
+        Set Variable [ $r ; Value: Response.Capture ]
+        Set Variable [ $safeChildResponseData ; Value: Let ( [
+	~data = Response.GetData
+] ;
+	If ( JSONGetElementType ( ~data ; "" ) = JSONObject ;
+		JSONSetElement ( "{}" ;
+			[ "outcome" ; Case (
+				Exact ( JSONGetElement ( ~data ; "outcome" ) ; "authorized" ) ; "authorized" ;
+				""
+			) ; JSONString ]
+		) ;
+		""
+	)
+) ]
+        If [ not Response.IsOK ]
+            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $userMessage ; Value: Response.GetErrorUserMessage ]
+            Set Variable [ $r ; Value: Error.Safe ( "EXACT.EXCHANGE_FAILED" ; "Exact authorization could not be completed." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ not Exact ( JSONGetElement ( Response.GetData ; "outcome" ) ; "authorized" ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "EXACT_OUTCOME_INVALID" ; "The exchange script did not confirm a saved token pair." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $outcome ; Value: "authorized" ]
+    End If
+    Set Variable [ $data ; Value: JSONSetElement ( "{}" ; [ "provider" ; "exact" ; JSONString ] ; [ "outcome" ; $outcome ; JSONString ] ) ]
+    Exit Loop If [ True ]
+End Loop
+
+# ────────────────────────────────────────
+// # MARK: Log and return
+# Log sanitized snapshots once. The result uses the current framework error state.
+If [ not IsEmpty ( Error.Get ) ]
+    Set Variable [ $data ; Value: "" ]
+    Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
+End If
+Exit Script [ Text Result: Response.Make ( $data ) ]

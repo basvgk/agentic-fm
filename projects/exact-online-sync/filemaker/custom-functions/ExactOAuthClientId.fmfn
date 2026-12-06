@@ -1,0 +1,8 @@
+/*
+Function: ExactOAuthClientId
+Parameters: none
+Purpose: Share the Exact Online app's public client ID between browser consent and token requests.
+Returns: The configured public client ID as text.
+Dependencies: none. Replace the empty calculation during installation.
+*/
+""

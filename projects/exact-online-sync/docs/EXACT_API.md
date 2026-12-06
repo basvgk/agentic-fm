@@ -8,15 +8,32 @@ Base URL `https://start.exactonline.nl`. Division-scoped sync requests use `2611
 |---|---|---|---|
 | Browser `GET /api/oauth2/auth` with `response_type=code`, `client_id`, registered `redirect_uri`, `state` as URL-encoded query values | Numeric status unrecorded | Success returns non-empty query values `code` and `state`. An OAuth error callback can include `error` and `error_description`. Invalid redirect configuration can prevent the callback. | Apply the [FileMaker callback checks](../filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#interactive-authorization) before exchanging a code. |
 | `POST /api/oauth2/token` with form-encoded `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `client_secret` | `200` | Require an object with non-empty strings `access_token` and `refresh_token`, `token_type` equal to `Bearer` (case-insensitive), and `expires_in` as a positive whole number of seconds or a string of decimal digits representing one. Postman observed `expires_in: "600"`. | Validate and normalize the response before saving. See [credential storage](../filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery). |
-| `POST /api/oauth2/token` with form-encoded `grant_type=refresh_token`, latest `refresh_token`, `client_id`, `client_secret` | `200` | Require the same fields and types as the authorization-code response. Exact documents immediate invalidation of the old refresh token and a 30-day refresh-token lifetime. | Replace the stored pair, receipt time and expiry before releasing the refresh lock. Use only the latest stored refresh token for subsequent refreshes. |
-| Same refresh request, sent before refresh is allowed | Error, numeric status unrecorded | Look for the `TooEarlyToRefreshTokens:` prefix in `Reason`. If unavailable, check for body `error: access_denied` with `access_token not expired` in the description. `Retry-After: 454` means wait 454 seconds from receipt. | Parse `Retry-After` as whole seconds and save the receipt time plus that delay as the deadline before releasing the lock. Keep the current access token while usable. End the refresh attempt. |
-| Either token POST fails or returns unusable data | Error or malformed `200` | Missing, invalid, expired or revoked authorization requires sign-in. An incomplete or uncertain refresh can leave the old refresh token invalid. | Stop API work if authorization or token state is invalid or uncertain, including when saving a replacement pair fails. Recover storage or repeat authorization. A temporary failure ends the current attempt. |
+| `POST /api/oauth2/token` with form-encoded `grant_type=refresh_token`, latest `refresh_token`, `client_id`, `client_secret` | `200` | Require the same fields and types as the authorization-code response. Exact documents immediate invalidation of the old refresh token and a 30-day refresh-token lifetime. | Replace the complete encrypted record and session-cache package before returning success. Token exchanges must not overlap. Use only the latest stored refresh token for subsequent refreshes. |
+| Same refresh request, sent before refresh is allowed | `400` | Look for the `TooEarlyToRefreshTokens:` prefix in `Reason`. If unavailable, check for body `error: access_denied` with `access_token not expired` in the description. `Retry-After: 454` means wait 454 seconds from receipt. | Parse `Retry-After` as whole seconds and save the receipt time plus that delay as the refresh deadline. Keep the current access token while usable. End the refresh attempt. |
+| Either token POST fails or returns unusable data | Error or malformed `200` | Missing, invalid, expired or revoked authorization requires sign-in. An incomplete or uncertain refresh can leave the old refresh token invalid. | Stop API work if authorization or token state is invalid or uncertain, including when saving a replacement pair fails. Recover storage or repeat authorization. A temporary failure ends the current attempt. Do not automatically replay an uncertain token POST. |
 
 The 30 November 2026 OAuth and limits review recorded a nominal limit of one refresh per 10 minutes, with the first attempt allowed after 570 seconds. The [FileMaker refresh flow](../filemaker/README.md#authorize-and-call-exact) uses that threshold and the observed `Retry-After` override. [Refresh](https://support.exactonline.com/community/s/article/All-All-DNO-Content-oauth-eol-oauth-devstep4?language=en_GB) · [OAuth errors](https://support.exactonline.com/community/s/article/All-All-DNO-Content-oauth-eol-oauth-devtrblshtng?language=en_GB)
 
 Exact requires a public HTTPS redirect URI. Use the same registered URI value in the authorization request and code exchange. Exact documents a three-minute authorization-code lifetime. [Exact authorization requests](https://support.exactonline.com/community/s/article/All-All-DNO-Content-oauth-eol-oauth-devstep2?language=en_GB) · [OAuth token request](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3)
 
 The Postman app is `TestPostman` with redirect `https://oauth.pstmn.io/v1/browser-callback`. The tested setup left scope empty. The authorization-code flow needs no webhook secret. Keep credentials and tokens separate from the existing production app `VanGenabeek_LDC`. [Authorization](https://support.exactonline.com/community/s/article/All-All-DNO-Content-oauth-eol-oauth-dev-authorization?language=en_GB) · [Exact developer portal](https://www.exact.com/nl/app-store/developer)
+
+### Observed authentication failures
+
+[6 December POST test evidence](../postman/results/PHASE2_STATUS.md#oauth-negative-tests--6-december-2026)
+records the exact inputs and headers. An invalid bearer token on GET
+`/api/v1/current/Me?$select=CurrentDivision` returned **401**, `WWW-Authenticate: Bearer`,
+and `Reason: AuthenticationRequired: Authentication required`, with no useful body or Retry-After.
+This signature triggers one recovery attempt, then at most one replay of the rejected API request.
+
+Token POST with an old refresh token returned **400**, `error` (string) `invalid_grant`,
+and `error_description` (string) `Token is not allowed, because of invalid or empty chainId`.
+Two Reason headers were reported; do not require a single combined Reason value to recognize
+invalid_grant. Require manual authorization. A random refresh-token string returned **400**,
+`error` `invalid_request`, `error_description` `Handle could not be extracted`, without Reason
+or Retry-After. Check token/request configuration; this is not the early-refresh response.
+Empty client_id returned **400** and empty client_secret **401**; body/header details were not supplied.
+These are configuration failures, not proof of expired authorization. Never classify by 4xx alone.
 
 ## REST commands
 
@@ -31,7 +48,7 @@ The Postman app is `TestPostman` with redirect `https://oauth.pstmn.io/v1/browse
 | `POST /api/v1/2611356/crm/Accounts` with the mandatory `Prefer: return=representation` header and the create body below | `201` | The response has a top-level `d` object. The string at `d.ID` is the new account GUID. An occupied code can also return `201` with a different assigned code. | Require the header before sending. Save `d.ID` as a candidate GUID and GET it for verification. Missing GUID, unexpected code or an uncertain outcome leaves the create blocked for reconciliation. |
 | `PUT /api/v1/2611356/crm/Accounts(guid'{id}')` with the update body below | `204` | The successful response body is empty. | GET the same GUID to verify the update. After an uncertain PUT, read it before considering another PUT. |
 | Same PUT with `Name` set to `""` in the negative test | `500` | `error.message.value` is `"Verplicht: Naam"`, meaning Name is required. Both `error.code` and `error.message.lang` are empty strings in this response. | Treat the HTTP response as a failed update and use the message for diagnostics. Block empty Name in FileMaker before any Exact call for the customer. |
-| Any REST command | `401`, `403` or `429` | Authorization rejected, access forbidden or request limited, respectively. | End the run. Resolve authorization or division permissions for `401/403`. For `429`, apply the quota rules below. |
+| Any REST command | `401`, `403` or `429` | Authentication rejected, access forbidden or request limited, respectively. | For the observed 401 authentication signature below, recover once and retry once. Do not refresh for generic 403 or 429. Apply quota rules for 429. |
 
 Validate the HTTP status, JSON paths and value types specified for each command. For code lookup, the single-field rule rejects any extra top-level metadata, including `__next`, `@odata.nextLink` and `nextPageUri`, even with an empty `d` array. Treat unexpected responses as contract failures and keep the prior verified state. Follow [write recovery](../filemaker/README.md#stop-and-resume) for uncertain writes.
 
@@ -91,4 +108,4 @@ The 60-second minute fallback and operator pause for an unclassified `429` are F
 | Gap | Current decision |
 |---|---|
 | Production OAuth behavior | The user verified the HTTPS callback and FileMaker handoff. Verify the prefixed Exact state round-trip and denial behavior with the updated dispatcher. See the [interactive authorization flow](../filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#interactive-authorization). |
-| Authorization failures and exhausted quota | The rules above use the documented limits and observed headers. Exercise denied or expired authorization and quota stop/resume as part of FileMaker testing. |
+| Remaining OAuth/quota gaps | Natural access-token expiry has not been separately observed; missing-client response bodies remain unrecorded. Invalid bearer, old refresh, random refresh, and early refresh statuses are recorded above. FileMaker recovery and quota stop/resume remain pending. |

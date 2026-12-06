@@ -1,0 +1,8 @@
+/*
+Function: GoogleOAuthStatePrefix
+Parameters: none
+Purpose: Prefix for Google OAuth state in the browser request and callback.
+Returns: Case-sensitive URL-safe text, including the separator.
+Dependencies: none. Available to FileMaker Pro.
+*/
+"go1."

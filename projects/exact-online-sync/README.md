@@ -9,7 +9,7 @@ VanGenabeek’s native FileMaker CRM → Exact Online NL customer sync for divis
 | [Agent instructions](AGENTS.md) | Project scope, implementation rules and test requirements. |
 | [FileMaker sync flow](filemaker/README.md) | Script responsibilities, implementation order, sync decisions and recovery. |
 | [Exact Online OAuth authorization flow](filemaker/Exact%20Online%20OAuth%20authorization%20flow.md) | Confirmed callback, implementation status, token storage and remaining FileMaker work. |
-| [Gmail script inventory](filemaker/scripts/gmail-scripts/INDEX.md) | Reuse decisions and individual FileMaker XML exports, including `ProcessAuthExternal`. |
+| [FileMaker script index](filemaker/scripts/INDEX.md) | Existing exports, Exact authorization scripts, and the callback replacement guide. |
 | [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md) | Planned checks for the callback, refresh, request handling and customer sync. |
 | [Exact API reference](docs/EXACT_API.md) | Authorization, commands, response examples and verification gaps. |
 | [Field mapping](mapping/accounts.csv) | Payload fields, sources and fixed values. |

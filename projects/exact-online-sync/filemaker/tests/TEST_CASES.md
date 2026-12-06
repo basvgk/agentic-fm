@@ -1,6 +1,6 @@
 # FileMaker script test cases
 
-Status: planned test matrix; no Exact synchronization scripts have been implemented or run in FileMaker yet. These cases become executable acceptance checks as each script is built. Do not mark a case passed based on a Postman result. Run FileMaker tests only with a designated test customer in Exact division `2611356`; no live write is authorized by this file.
+Status: planned test matrix; OAuth/cache and HTTP draft sources are implemented in the repository; none has been installed or run in FileMaker. These cases become executable acceptance checks as each script is built. Do not mark a case passed based on a Postman result. Run FileMaker tests only with a designated test customer in Exact division `2611356`; no live write is authorized by this file.
 
 ## How to use this file
 
@@ -43,8 +43,8 @@ The example is a read-only shape only. Replace the example with a request whose 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
 | API-01 | Confirmed GET | Paste a Postman-verified GET parameter; run request script. | Compact result contains observed HTTP status, response body, and no transport error. | Pending FileMaker run |
-| API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns HTTP status code `201` with `d.ID`; PUT returns `204` with an empty body. Both require GET verification. No automatic retry. | Pending FileMaker run |
-| API-03 | HTTP error response | Use an exact failure fixture/response behavior already observed in Postman. | HTTP status is returned distinctly from FileMaker transport/script errors; no secret appears in result or log. | Pending FileMaker run |
+| API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns HTTP status code `201` with `d.ID`; PUT returns `204` with an empty body. Both require GET verification. Only the observed 401 authentication rejection permits one recovery/retry; no replay on uncertain transport. | Pending FileMaker run |
+| API-03 | HTTP error response | Use an exact failure fixture/response behavior already observed in Postman. | HTTP status is returned distinctly from FileMaker transport/script errors; business response may contain sensitive data; error snapshots contain fingerprints, not plaintext. | Pending FileMaker run |
 | API-04 | Transport/invalid response | Use a safe local simulation if available; otherwise use a controlled, documented endpoint failure. | Transport failure is distinguishable; no response is treated as a successful empty result. No automatic POST retry. | Pending FileMaker run |
 | API-05 | Invalid method/path/body contract | Paste an intentionally invalid local fixture only if safe to execute. | Clear error result; no unintended write; no credentials logged. | Pending FileMaker run |
 
@@ -54,13 +54,14 @@ Use the designated test app, FileMaker session and Exact account. Exercise failu
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
-| CODE-01 | Complete browser round-trip | Start as `exact-online`, authorize the app and return to FileMaker through the tested production callback. | `ProcessAuthExternal` routes `eo1.` state to Exact. Server consumes the state and commits the encrypted pair. A separate server session uses it for the ledger check and Accounts GET. | Pending FileMaker run |
-| CODE-02 | Invalid or replayed callback | Exercise missing, duplicate, mismatched, expired and superseded state. Repeat from another FileMaker account or session and submit two copies concurrently. | No invalid callback triggers a token POST. Only one valid callback can claim the attempt. | Pending FileMaker run |
-| CODE-03 | Denial and code expiry | Deny consent, abandon the browser, and simulate a callback whose code expires before exchange. | Denial and abandonment send no token POST. An expired code requires a fresh attempt. None activates a new credential. | Pending FileMaker run |
+| CODE-01 | Complete browser round-trip | Start as `exact-online`, authorize the app and return to FileMaker through the tested production callback. | `ProcessAuthExternal` routes `eo1.` state to the worker in the same session. The worker consumes the state and commits the encrypted pair. A separate server session uses it for the ledger check and Accounts GET. | Pending FileMaker run |
+| CODE-02 | Invalid or replayed callback | Exercise missing, duplicate, mismatched and superseded state. Repeat from another FileMaker account or session and submit two copies concurrently. | No invalid callback triggers a token POST. Only one valid callback can claim the attempt. | Pending FileMaker run |
+| CODE-03 | Denial and code expiry | Deny consent, abandon the browser, and simulate a callback whose code expires before exchange. | A matching denial clears the session attempt without accessing the credential layout or sending a token POST. Abandoned state persists until replaced, consumed or the session closes; there is no local expiry. An expired code requires a fresh attempt. None activates a new credential. | Pending FileMaker run |
 | CODE-04 | Invalid credentials or division | Simulate malformed token HTTP `200` and a valid pair whose Exact user lacks access to `2611356`. | The malformed response is never saved as usable. The division-scoped acceptance read fails with the permission issue and sync stops. | Pending FileMaker run |
-| CODE-05 | Persistence failure and restart | Simulate an interrupted exchange and a commit failure after token receipt. Exercise an overlapping refresh. | Only one token operation proceeds. The restart detects potentially changed credentials and blocks API work until recovery. | Pending FileMaker run |
-| CODE-06 | Log and result inspection | Exercise success, invalid callback and request failure with synthetic sensitive values. Inspect web, proxy and FileMaker logs, traces and script results. | Sensitive values are absent, including from incoming parameter snapshots, native error details and child data. | Pending FileMaker run |
-| CODE-07 | Shared callback routing and Gmail regression | Complete a normal Gmail callback. Try mismatched and unknown states and an invalid `eo1.` callback. | The valid Gmail callback retains its success behavior. Unmatched states trigger no exchange. An invalid Exact callback reaches no Google code. | Pending FileMaker run |
+| CODE-05 | Persistence failure and restart | Simulate an interrupted exchange and a commit failure after token receipt. Check the documented restriction against overlapping refreshes. | A replay in the same initiating session is rejected after state consumption. Save failure clears the session cache and blocks that session until fresh authorization. No durable marker or refresh serialization exists; restart cannot detect an interrupted exchange. Do not overlap token exchanges. | Pending FileMaker run |
+| CODE-06 | Log and result inspection | Exercise success, invalid callback and request failure with synthetic sensitive values. Inspect web, proxy and FileMaker logs, traces and script results. | The Exact callback payload and accessToken result are plaintext. Error.Safe hashes the sensitive snapshots and native HTTP details are cleared. No plaintext state, code, client secret or tokens appear in log output. | Pending FileMaker run |
+| CODE-07 | Shared callback and Gmail regression | Complete Google authorization both on the accounts layout and on another layout. Compare request and result with the original callback. | Google still calls its original token script with only accessCode, refreshes the accounts layout under the original condition, and returns the legacy result. An Exact state mismatch fails in the Exact route. | Pending FileMaker run |
+| CODE-09 | Session-local authorization start | Start consent twice while on a normal Users layout. Close the browser on the first attempt and retry its callback after the second attempt starts. | Each start produces prefix plus UUID and stores one state string without a local expiry in `$$EXACT.OAUTH.PENDING`. Starting consent calls no worker, changes no Users record and makes the older state unusable in that session. | Pending FileMaker run |
 
 ## `Exact.OAuth.EnsureToken`
 
@@ -68,12 +69,14 @@ Do not expire or rotate production credentials to test. Provide a dedicated test
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
-| AUTH-01 | Valid refresh | Use the latest stored refresh token from a dedicated test authorization and run refresh once. | Both replacement tokens are persisted together. Subsequent refreshes use only the latest stored token. Secrets are absent from logs/results. | Pending FileMaker run |
-| AUTH-01A | Check before the refresh deadline | Use a controlled token younger than 570 seconds and call the normal API entry point. | Read and decrypt the user-record package, send no token POST and use the unexpired access token. | Pending FileMaker run |
+| AUTH-01 | Valid refresh | Use the latest stored refresh token from a dedicated test authorization and run refresh once. | Both replacement tokens are persisted together. Subsequent refreshes use only the latest stored token. Plaintext tokens occur only in intended business results; logs contain sanitized fingerprints. | Pending FileMaker run |
+| AUTH-01A | Check before the refresh deadline | Use a controlled token younger than 570 seconds and call the normal API entry point. | Use a valid encrypted session cache without navigating to the credential layout; on empty/invalid cache load the record once. Send no token POST before the nominal deadline. | Pending FileMaker run |
 | AUTH-01B | Exact rejects refresh as too early | Simulate the documented early-refresh response when the local check considers refresh due. Repeat with a missing or invalid `Retry-After`. | Persist the applicable deadline, keep the current pair and send no second token POST before the deadline. REST proceeds only while the current access token is usable. | Pending FileMaker run |
 | AUTH-02 | Denied/expired refresh | Use a dedicated invalid/expired test credential with known Postman behavior. | Authorization failure is returned; sync is blocked and no API write follows. | Pending FileMaker run |
-| AUTH-03 | Refresh serialization | Start two controlled requests if the runtime permits. | Only one refresh/persistence operation runs at a time; the second uses the resulting valid state or stops safely. | Pending FileMaker run |
+| AUTH-03 | Sequential session refresh | Use a second session with an older cache after the first completes refresh. Simulate an API authentication rejection locally. | Recovery reloads the record and uses a different usable saved token. Concurrent exchanges are unsupported by the agreed design. | Pending FileMaker run |
 | AUTH-04 | Unreadable user-record package | Simulate a missing package and a package that fails decryption. | Both require authorization or storage recovery. No REST request is sent. | Pending FileMaker run |
+| AUTH-05 | Client and server token check | With a usable pair, call `ensure` once from a normal Users layout in FileMaker Pro and once from FileMaker Server. | Both load the record only on a cache miss and return plaintext `data.accessToken`. In FileMaker Pro the original layout and found set are preserved. | Pending FileMaker run |
+| AUTH-06 | Malformed callback data | Call ExchangeCode using a wrong/missing state or an empty code. | `INVALID_CALLBACK`. The pending attempt is preserved and the worker sends no token POST. | Pending FileMaker run |
 
 ## `Exact.Account.Sync` (one customer)
 
@@ -123,3 +126,40 @@ Actual result:
 Pass/fail:
 Issue/reference:
 ```
+
+## Cache, recovery and Error.Safe acceptance — source revision 6 December 2026
+
+All cases below are pending FileMaker execution. Use synthetic values and the test app. Live
+customer writes still require separate approval. The HTTP draft's shared pause binding must be
+completed first; never bypass it unconditionally in production.
+
+| ID | Action / fixture | Expected | Actual / pass-fail / date |
+|---|---|---|---|
+| CACHE-01 | Call EnsureToken with `Param.Make ( "{}" )` twice with a valid saved pair; observe Script Debugger. | First empty-cache call reads the Users record; second cache hit makes no record call. | Pending |
+| CACHE-02 | Put encrypted `{}` in the global; keep a valid saved package. | Reload once from record; return a usable plaintext accessToken. | Pending |
+| CACHE-03 | Make both cache and saved package invalid/missing in a test copy. | AUTHORIZATION_REQUIRED; Pro displays a manual-authorization message, Server returns userMessage with no UI. | Pending |
+| CACHE-04 | Complete fresh browser authorization while saved JSON is invalid. | Existing JSON is never parsed as a prerequisite; new pair replaces global and record. | Pending |
+| RECOVERY-01 | Simulate the captured 401 AuthenticationRequired response in a controlled HTTP fixture. | One recovery call with rejectedAccessToken, reload saved package, at most one retry. A second confirmed authentication rejection stops. A 401 missing the observed signature does not get replayed. | Pending |
+| RECOVERY-02 | Simulate 400 invalid_grant with the recorded description and duplicate Reason headers. | Cache/record invalidation; manual authorization, no error-description token leaks. | Pending |
+| RECOVERY-03 | Simulate 400 access_denied/TooEarlyToRefreshTokens with Retry-After 454. | Save refreshNotBefore; keep pair, no new token POST before deadline; never reuse an API-rejected token. | Pending |
+| RECOVERY-04 | Simulate missing/invalid Retry-After. | Retain future saved override, otherwise Max(expires_at, receipt+60); a new pair removes override. | Pending |
+| RECOVERY-05 | Simulate timeout, malformed successful token pair, encryption failure, or failed commit. | No API request uses an unconfirmed pair. Block current session after an uncertain exchange/save and require manual recovery; restart detection is not provided. | Pending |
+| SAFE-01 | Run the synthetic Error.Safe calculation below. | Both snapshots are replaced in Error.Get. Known safe fields, error code, ID and context stay readable. The same sensitive field value yields the same fingerprint. | Pending |
+| SAFE-02 | Successful token child followed by a simulated parent failure. | Parent fingerprints only accessToken. A refresh response keeps its outcome and numeric expiry readable. The business result remains plaintext. | Pending |
+| SAFE-03 | Test safe values `{}`, `[]`, booleans, numbers, plain text, empty text and malformed JSON text. | JSON values retain type; plain/invalid/empty text is safely JSON-escaped. | Pending |
+| SAFE-04 | In a fresh script with no Error.Make call, evaluate Response.Make ( "{}" ). | With corrected Error.Get, ok=true. After SAFE-01, Response.Make has ok=false and the expected stable error. | Pending |
+
+Synthetic SAFE-01 calculation (creates framework error state; use a dedicated test script):
+
+```filemaker
+Let ( [
+	~safe = JSONSetElement ( "{}" ; "accessToken" ;
+		"[hashed] " & HexEncode ( CryptDigest ( "SYNTHETIC-TOKEN" ; "SHA256" ) ) ; JSONString ) ;
+	~error = Error.Safe ( "SYNTHETIC_FAILURE" ; "Synthetic test" ; "" ;
+		JSONSetElement ( "{}" ; "operation" ; "ensure" ; JSONString ) ; ~safe ; ~safe )
+] ;
+	~error
+)
+```
+
+Do not treat static lint, structural checks or Postman results as FileMaker execution evidence.

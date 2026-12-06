@@ -1,15 +1,16 @@
 /*
 Function: Error.Get ( )
 Purpose: Return the log-ready error object of the currently running script.
-Returns: JSON object built by Error.Make, or an empty object ("{}") when Error.Make has not run or its
+Returns: JSON object built by Error.Make, or empty text ("") when Error.Make has not run or its
 result is invalid JSON.
 Parameters: none.
 Author: Bas van Genabeek
-Version: 1.0
-Updated: 2026-09-11
-Remarks: Reads $_error internally and guards it so callers always receive valid JSON. Used internally by
+Version: 1.1
+Updated: 2026-12-06
+Remarks: Reads $_error internally and guards it so absence is empty, as required by IsEmpty and Response.Make. Used internally by
 Response.Make so the developer never has to pass $_error in explicitly.
 Changelog:
+- 1.1 (2026-12-06): Return empty text when no valid error exists; an empty object incorrectly marks Response.Make as failed.
 - 1.0 (2026-09-11): Initial version.
 */
-If ( JSON.IsValid ( $_error ) ; $_error ; "{}" )
+If ( JSON.IsValid ( $_error ) and not IsEmpty ( JSONGetElement ( $_error ; "error.errorID" ) ) ; $_error ; "" )

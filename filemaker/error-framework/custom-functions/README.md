@@ -52,3 +52,7 @@ Response.GetErrorCode        code van de fout in de laatste child-response.
 Response.GetErrorMessage     message van de fout in de laatste child-response.
 Response.GetErrorUserMessage userMessage van de fout in de laatste child-response.
 ```
+
+## Sanitized error creation
+
+Use [Error.Safe](../../../agent/custom_functions/error-safe/error-safe.fmfn) instead of Error.Make when parameters or child data contain secrets. It takes the four Error.Make arguments followed by safeParameter and safeChildResponseData. Hashing is caller-owned. Clipboard XML export is pending actual FileMaker creation. Update Error.Get from Error.Get.txt too: absence must return empty text for Response.Make success.

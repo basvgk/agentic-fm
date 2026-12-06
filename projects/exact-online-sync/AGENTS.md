@@ -2,7 +2,7 @@
 
 Keep work within this project. Scope is native FileMaker → Exact Online NL customer sync. Follow the [FileMaker flow](filemaker/README.md) and its integrity and recovery rules.
 
-Start with the [project file index](README.md#project-files). For authorization work, use the [OAuth implementation status and flow](filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#implementation-status), [Gmail script inventory](filemaker/scripts/gmail-scripts/INDEX.md), and [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md).
+Start with the [project file index](README.md#project-files). For authorization work, use the [OAuth implementation status and flow](filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#implementation-status), [FileMaker script index](filemaker/scripts/INDEX.md), and [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md).
 
 ## Documentation
 
@@ -21,6 +21,10 @@ Start with the [project file index](README.md#project-files). For authorization 
 - Close a phase after its acceptance checks pass, the owning docs are updated, and Postman and FileMaker results are clearly identified.
 
 ## Scripting rules
-Additional rules for filemaker scripts in this project folder
+
+- **Check for reuse first.** Before creating a FileMaker script, inspect existing scripts and try to adapt one to meet the requirement. Check how its current callers use it before changing shared behavior.
+- **Use small parent scripts when most of the logic is shared.** If about 80–90% or more of an existing script can be reused, keep the common logic in that script and use small parent scripts to supply the inputs that vary. For example, Google and Exact Online can each have a parent script that passes its own authorization URL to a shared OAuth script.
+- **Weigh the maintenance cost.** Compare how many scripts and call-chain steps each design adds. Prefer two similar scripts if sharing the logic would require five additional scripts. Keep the flow easy to follow.
 - If certain custom functions are unclear, ask before implementing. Do not use or skip them because they are unfamiliar.
 - Include in the script header description the purpose of the script, what is does and why, what proper and error responses are. Include the place of the script in the script call chain (if any).
+- Start each logical script section with a `MARK` and a short FileMaker comment explaining what the section does. Explain why when the reason is not evident from the steps, especially for session state, error handling, locking and recovery.

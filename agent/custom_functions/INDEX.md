@@ -42,3 +42,5 @@ These existing implementations have readable `.txt` files but no corresponding X
 | `Response.GetErrorMessage` | `Response.GetErrorMessage ( )` | [`Response.GetErrorMessage.txt`](../../filemaker/error-framework/custom-functions/Response.GetErrorMessage.txt) | — | Returns the error message from the latest child response. |
 | `Response.GetErrorUserMessage` | `Response.GetErrorUserMessage ( )` | [`Response.GetErrorUserMessage.txt`](../../filemaker/error-framework/custom-functions/Response.GetErrorUserMessage.txt) | — | Returns the user-facing error message from the latest child response. |
 
+
+| `Error.Safe` | `Error.Safe ( errorCode ; message ; userMessage ; context ; safeParameter ; safeChildResponseData )` | functional | Sanitized log-ready error; sets `$_error` | `Error.Make`, `JSON.IsValid`; caller sanitizes snapshots | [`error-safe/error-safe.fmfn`](error-safe/error-safe.fmfn) | Pending actual FileMaker XMFN export | Creates an error through Error.Make, then replaces parameter and childResponseData. |

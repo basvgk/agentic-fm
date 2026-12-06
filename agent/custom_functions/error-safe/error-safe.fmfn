@@ -1,0 +1,25 @@
+/*
+Function: Error.Safe ( errorCode ; message ; userMessage ; context ; safeParameter ; safeChildResponseData )
+Purpose: Create an error using Error.Make, replace its parameter and child-response snapshots,
+and publish only the sanitized error as the final framework state.
+Parameters: First four arguments match Error.Make. Last two are caller-sanitized JSON or text.
+Returns: Complete log-ready error JSON; sets $_error. Does not change the actual parameter/result.
+Dependencies: Error.Make, JSON.IsValid. No solution field/layout dependency.
+Version: 1.0 (2026-12-06)
+Rules: Scripts prepare both safe arguments before calling. Replace sensitive values with
+"[hashed] " & HexEncode ( CryptDigest ( value ; "SHA256" ) ). Use stable keyed fingerprints
+for guessable data. Never include secrets in context, messages, trace or native HTTP details.
+This function does not hash automatically or sanitize other parts of the error object.
+The Error.Make intermediate exists in memory only; do not log it.
+*/
+Let ( [
+	~made = Error.Make ( errorCode ; message ; userMessage ; context ) ;
+	~safe = JSONSetElement ( ~made ;
+		[ "parameter" ; safeParameter ; If ( JSON.IsValid ( safeParameter ) ; JSONRaw ; JSONString ) ] ;
+		[ "childResponseData" ; safeChildResponseData ;
+			If ( JSON.IsValid ( safeChildResponseData ) ; JSONRaw ; JSONString ) ]
+	) ;
+	$_error = ~safe
+] ;
+	$_error
+)
