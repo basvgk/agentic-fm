@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="False" id="61" name="Insert Text"><SelectAll state="False"/><Text>Exact.API.Test.AccountLookup&#13;PURPOSE: Run the Postman-verified account-code GET through Exact.API.Request and assert one match.&#13;	Requires:&#13;			- Installed/bound Exact OAuth scripts, valid authorization and error-framework functions.&#13;			- BINDING REQUIRED: select Exact.API.Request in the empty Perform Script step.&#13;			- Then set $isRequestBound to True. Existing logger reference is already supplied.&#13;	Context:&#13;			- Run manually in FileMaker Pro; no customer layout or CRM fields are required.&#13;			- Call chain: this test &gt; Exact.API.Request &gt; Exact.OAuth.EnsureToken.&#13;	Parameters (none):&#13;			- Required: none. Optional: none. Run without a parameter.&#13;&#13;	Example:&#13;			No script parameter.&#13;&#13;	Result (JSON):&#13;			- schemaVersion (number): framework envelope version, 1.&#13;			- ok (boolean): true only when all lookup assertions pass.&#13;			- data (object/string): safe summary on success; empty string on failure.&#13;			- data.outcome (string): passed.&#13;			- data.httpStatus (number): 200.&#13;			- data.matchCount (number): 1.&#13;			- error (object): empty on success; framework error on failure.&#13;&#13;	Example:&#13;			{"schemaVersion":1,"ok":true,"data":{"outcome":"passed","httpStatus":200,"matchCount":1},"error":{}}&#13;&#13;	Errors:&#13;			- CONFIGURATION_REQUIRED: bind the API worker before enabling the test.&#13;			- API.REQUEST_FAILED: the request worker returned a framework failure.&#13;			- LOOKUP_ASSERTION_FAILED: HTTP, response shape, match count or identity check failed.&#13;	Notes:&#13;			- One GET; fixed division 2611356 and designated account code 999999. No account writes.&#13;			- Evidence: postman/results/PHASE2_STATUS.md, request 02 (29 November 2026).&#13;			- Strip only leading Code spaces; preserve zeroes. Reject extra root keys/continuations.&#13;			- Raw customer body stays local. Error snapshots retain only numeric HTTP status.&#13;			- This smoke test does not prove refresh, automatic 401 recovery or write handling.&#13;	History:&#13;			- BGK 2026-12-08 - Created; FileMaker execution pending.</Text><Field>$README</Field></Step>
+  <Step enable="True" id="85" name="Allow User Abort"><Set state="False"/></Step>
+  <Step enable="True" id="86" name="Set Error Capture"><Set state="True"/></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$params</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Trace.Init]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Bind the worker</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: select Exact.API.Request below, then change this flag to True.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRequestBound</Name></Step>
+  <Step enable="True" id="71" name="Loop"><Restore state="False"/><FlushType value="Always"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not $isRequestBound]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONFIGURATION_REQUIRED" ; "Select Exact.API.Request in Perform Script, then set $isRequestBound to True." ; "" ; $context ; "" ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Request designated test account</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Reuse Postman request 02, including the all-Accounts filter and five-field selection.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ;
+	[ "method" ; "GET" ; JSONString ] ;
+	[ "path" ; "/api/v1/2611356/crm/Accounts" ; JSONString ] ;
+	[ "query['$select']" ; "ID,Code,Name,IsSales,Status" ; JSONString ] ;
+	[ "query['$filter']" ; "trim(Code) eq '999999'" ; JSONString ] ;
+	[ "query['$top']" ; 5 ; JSONNumber ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$payload</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: choose the existing Exact.API.Request script; target is intentionally empty.</Text></Step>
+  <Step enable="True" id="1" name="Perform Script"><Calculation><![CDATA[Param.Make ( $payload )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.Capture]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.GetData]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$responseData</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( JSONGetElementType ( $responseData ; "httpStatus" ) = JSONNumber ;
+	JSONSetElement ( "{}" ; "httpStatus" ; JSONGetElement ( $responseData ; "httpStatus" ) ; JSONNumber ) ;
+	""
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Response.IsOK]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "API.REQUEST_FAILED" ; "Exact.API.Request failed; inspect childErrorCode and the worker error log." ; "" ; $context ; "" ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Assert HTTP and account identity</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>A successful worker envelope alone does not prove endpoint success. Never log the customer body.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $responseData ; "body" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$body</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( JSONGetElementType ( $body ; "d" ) = JSONArray ; ValueCount ( JSONListKeys ( $body ; "d" ) ) ; -1 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$matchCount</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [
+	~code = JSONGetElement ( $body ; "d[0].Code" )
+] ;
+	Exact ( Left ( ~code ; 1 ) ; " " ) ;
+	[ ~code = Middle ( ~code ; 2 ; Length ( ~code ) ) ] ;
+	~code
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$accountCode</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ;
+	[ "httpStatus" ; If ( JSONGetElementType ( $responseData ; "httpStatus" ) = JSONNumber ;
+		JSONGetElement ( $responseData ; "httpStatus" ) ; 0 ) ; JSONNumber ] ;
+	[ "matchCount" ; $matchCount ; JSONNumber ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $responseData ; "httpStatus" ) ≠ JSONNumber or
+JSONGetElement ( $responseData ; "httpStatus" ) ≠ 200 or
+JSONGetElementType ( $responseData ; "transportError" ) ≠ JSONString or
+not IsEmpty ( JSONGetElement ( $responseData ; "transportError" ) ) or
+JSONGetElementType ( $body ; "" ) ≠ JSONObject or
+not Exact ( JSONListKeys ( $body ; "" ) ; "d" ) or
+$matchCount ≠ 1 or
+JSONGetElementType ( $body ; "d[0].ID" ) ≠ JSONString or
+IsEmpty ( JSONGetElement ( $body ; "d[0].ID" ) ) or
+JSONGetElementType ( $body ; "d[0].Code" ) ≠ JSONString or
+not Exact ( $accountCode ; "999999" )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "LOOKUP_ASSERTION_FAILED" ; "Expected HTTP 200, no transport error, a complete d array and exactly one account with ID and code 999999." ; "" ; $context ; "" ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ; "outcome" ; "passed" ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Show result and log once</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>The dialog and returned result contain only the test summary; raw account data stays local.</Text></Step>
+  <Step enable="True" id="87" name="Show Custom Dialog"><Title><Calculation><![CDATA["Exact API account lookup"]]></Calculation></Title><Message><Calculation><![CDATA[Case ( IsEmpty ( Error.Get ) ;
+	"PASS: account 999999 found once (HTTP 200)." ;
+	"FAIL: " & Error.GetCode & ¶ & "Error ID: " & Error.GetID & ¶ & JSONFormatElements ( $context )
+)]]></Calculation></Message><Buttons><Button CommitState="False"><Calculation><![CDATA["OK"]]></Calculation></Button><Button CommitState="False"/><Button CommitState="False"/></Buttons></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="164" name="Perform Script on Server"><WaitForCompletion state="False"/><Calculation><![CDATA[Error.Get]]></Calculation><Script id="1330" name="(94000) Creeer foutmelding"/></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="103" name="Exit Script"><Calculation><![CDATA[Response.Make ( $data )]]></Calculation></Step>
+</fmxmlsnippet>

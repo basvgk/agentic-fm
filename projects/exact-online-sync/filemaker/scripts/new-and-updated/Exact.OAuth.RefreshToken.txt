@@ -1,3 +1,6 @@
+# !!!!
+# SECURITY: Parent must use Error.Safe and hash only accessToken in the captured result. Keep known safe fields readable and omit unclassified content.
+
 // Insert Text [ Target: $README ; “Exact.OAuth.RefreshToken
 PURPOSE: Renew an existing token pair for EnsureToken and decide whether the result can be used.
 	Requires
@@ -37,6 +40,7 @@ Loop
     # EnsureToken checked expiry and Retry-After. The shared request script sends one token POST and saves a confirmed change.
     Set Variable [ $payload ; Value: Param.Payload ]
     Set Variable [ $package ; Value: JSONGetElement ( $payload ; "package" ) ]
+    Set Variable [ $rejectedAccessToken ; Value: JSONGetElement ( $payload ; "rejectedAccessToken" ) ]
     # Hash the access and refresh tokens separately. Keep the token type and timing values readable.
     Set Variable [ $safeParameter ; Value: Let ( [
 	~package = $package
@@ -70,21 +74,14 @@ IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) ]
 	~data = Response.GetData
 ] ;
 	If ( JSONGetElementType ( ~data ; "" ) = JSONObject ;
-		JSONSetElement ( "{}" ;
-			[ "outcome" ; Case (
-				Exact ( JSONGetElement ( ~data ; "outcome" ) ; "refreshed" ) ; "refreshed" ;
-				Exact ( JSONGetElement ( ~data ; "outcome" ) ; "deferred" ) ; "deferred" ;
-				""
-			) ; JSONString ] ;
+		JSONSetElement ( ~data ;
 			[ "accessToken" ; If ( JSONGetElementType ( ~data ; "accessToken" ) = JSONString and not IsEmpty ( JSONGetElement ( ~data ; "accessToken" ) ) ;
-				"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( ~data ; "accessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ] ;
-			[ "expiresAt" ; If ( JSONGetElementType ( ~data ; "expiresAt" ) = JSONNumber ; JSONGetElement ( ~data ; "expiresAt" ) ; "null" ) ; JSONRaw ]
+				"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( ~data ; "accessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
 		) ;
 		""
 	)
 ) ]
     If [ not Response.IsOK ]
-        Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
         Set Variable [ $userMessage ; Value: Response.GetErrorUserMessage ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN.REQUEST_FAILED" ; "Exact did not return a usable refresh outcome." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
@@ -97,7 +94,7 @@ IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) ]
     # If the available token is the one the API rejected, or its expiry has passed, stop. The caller must wait for the next permitted renewal.
     If [ JSONGetElementType ( Response.GetData ; "accessToken" ) ≠ JSONString or IsEmpty ( $accessToken ) or
 ( Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800 ) ≥ JSONGetElement ( Response.GetData ; "expiresAt" ) or
-Exact ( $accessToken ; JSONGetElement ( $payload ; "rejectedAccessToken" ) ) ]
+Exact ( $accessToken ; $rejectedAccessToken ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_DEFERRED" ; "There is no usable access token before the next refresh deadline." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
@@ -112,5 +109,5 @@ If [ not IsEmpty ( Error.Get ) ]
     Set Variable [ $data ; Value: "" ]
     Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
 End If
-# SECURITY: Parent must use Error.Safe and hash only accessToken in the captured result. Keep known safe fields readable and omit unclassified content.
+
 Exit Script [ Text Result: Response.Make ( $data ) ]

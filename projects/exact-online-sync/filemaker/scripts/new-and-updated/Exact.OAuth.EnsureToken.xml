@@ -1,190 +1,684 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <fmxmlsnippet type="FMObjectList">
-  <Step enable="False" id="61" name="Insert Text"><SelectAll state="False"/><Text>Exact.OAuth.EnsureToken
-PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.
-	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
-	Context
-			- FileMaker Pro or Server, unless the section below restricts execution.
-	Parameters (JSON)
-			- payload.rejectedAccessToken (optional string): bearer token rejected by the first REST request.
-
-	Example
-			{ "payload": {}, "trace": {} }
-
-	Result (JSON)
-			- data.accessToken (string): usable bearer token. Parent must sanitize captured data.
-
-	Example
-			{ "schemaVersion": 1, "ok": true, "data": { "accessToken": "&lt;token&gt;" }, "error": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
-	Notes
-			- Plaintext parameters/results: sanitize snapshots before logging.
-	History
-			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text><Field>$README</Field></Step>
-  <Step enable="True" id="85" name="Allow User Abort"><Set state="False"/></Step>
-  <Step enable="True" id="86" name="Set Error Capture"><Set state="True"/></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$params</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Trace.Init]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
-  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Check the request</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>A normal API call passes an empty object. Only API authentication recovery supplies the rejected token.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Param.Payload]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$payload</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( $payload ) and JSONGetElementType ( $payload ; "" ) ≠ JSONObject]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "Expected an empty object or a rejectedAccessToken." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $payload ; "rejectedAccessToken" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rejectedToken</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( JSONGetElementType ( $payload ; "rejectedAccessToken" ) = JSONString ;
-	JSONSetElement ( "{}" ;
-		[ "rejectedAccessToken" ; If ( JSONGetElementType ( $payload ; "rejectedAccessToken" ) = JSONString and not IsEmpty ( JSONGetElement ( $payload ; "rejectedAccessToken" ) ) ;
-			"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "rejectedAccessToken" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
-	) ;
-	"{}"
-)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "rejectedAccessToken" ) ) and
-( JSONGetElementType ( $payload ; "rejectedAccessToken" ) ≠ JSONString or IsEmpty ( $rejectedToken ) )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "rejectedAccessToken must be a nonempty string." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED if scheduled authentication uses a different FileMaker account. Match this binding in EnsureToken and TokenRequest.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$scheduledAccount</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Exact ( Get ( AccountName ) ; "exact-online" ) and
-( IsEmpty ( $scheduledAccount ) or not Exact ( Get ( AccountName ) ; $scheduledAccount ) )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "ACCOUNT_REQUIRED" ; "The FileMaker account is not permitted to use Exact credentials." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$$EXACT.OAUTH.REAUTHORIZE]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "AUTHORIZATION_REQUIRED" ; "A previous token request left this session without a confirmed credential." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[EncryptionKey]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$key</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[IsEmpty ( $key ) or Exact ( $key ; "?" )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONFIG_REQUIRED" ; "Configure EncryptionKey for Exact credentials." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Read cache or record</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>A valid session cache avoids the Users record. Recovery reloads once to look for a newer pair.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$package</Name></Step>
-  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text> !!!!!</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>SECURITY: Parent must use Error.Safe and hash only accessToken in the captured result. Keep known safe fields readable and omit unclassified content.</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="False" id="61" name="Insert Text">
+    <SelectAll state="False"/>
+    <DisableStepCollapsed state="False"/>
+    <Text>Exact.OAuth.EnsureToken&#13;PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.&#13;	Requires&#13;			- Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;	Context&#13;			- FileMaker Pro or Server, unless the section below restricts execution.&#13;	Parameters (JSON)&#13;			- payload.rejectedAccessToken (optional string): bearer token rejected by the first REST request.&#13;&#13;	Example&#13;			{ "payload": {}, "trace": {} }&#13;&#13;	Result (JSON)&#13;			- data.accessToken (string): usable bearer token. Parent must sanitize captured data.&#13;&#13;	Example&#13;			{ "schemaVersion": 1, "ok": true, "data": { "accessToken": "&lt;token&gt;" }, "error": {} }&#13;	Errors&#13;			- See Error.Safe calls below for stable codes and actionable user messages.&#13;	Notes&#13;			- Plaintext parameters/results: sanitize snapshots before logging.&#13;	History&#13;			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text>
+    <Field>$README</Field>
+  </Step>
+  <Step enable="True" id="85" name="Allow User Abort">
+    <Set state="False"/>
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="86" name="Set Error Capture">
+    <Set state="True"/>
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$params</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Trace.Init]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["{}"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$context</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeParameter</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeChildResponseData</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[EncryptionKey]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$key</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["[server]"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$scheduledAccount</Name>
+  </Step>
+  <Step enable="True" id="71" name="Loop">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <FlushType value="Always"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Check the request</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>A normal API call passes an empty object. Only API authentication recovery supplies the rejected token.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Param.Payload]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$payload</Name>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( $payload ) and JSONGetElementType ( $payload ; "" ) ≠ JSONObject]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "Expected an empty object or a rejectedAccessToken." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[If ( JSONGetElementType ( $payload ; "rejectedAccessToken" ) = JSONString ;
+	JSONGetElement ( $payload ; "rejectedAccessToken" ) ; ""
+)]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$rejectedToken</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[JSONSetElement ( "{}" ;
+		[ "rejectedAccessToken" ; If ( not IsEmpty ( $rejectedToken ) ; "[hashed] " & HexEncode ( CryptDigest ( $rejectedToken ; "SHA256" ) ) ; "" ) ; JSONString ]
+)]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeParameter</Name>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "rejectedAccessToken" ) ) and
+( JSONGetElementType ( $payload ; "rejectedAccessToken" ) ≠ JSONString or IsEmpty ( $rejectedToken ) )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "When supplied, rejectedAccessToken must be a nonempty string." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>BINDING REQUIRED if scheduled authentication uses a different FileMaker account. Match this binding in EnsureToken and TokenRequest.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[$$EXACT.OAUTH.REAUTHORIZE]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "AUTHORIZATION_REQUIRED" ; "A previous token request left this session without a confirmed credential." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Read cache or record</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>A valid session cache avoids the Users record. Recovery reloads once to look for a newer pair. Validate the saved package once; unreadable credentials require authorization.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$package</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[False]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$hasLoadedPackage</Name>
+  </Step>
+  <Step enable="True" id="71" name="Loop">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <FlushType value="Always"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Let ( [
 	~obtained = JSONGetElement ( $package ; "obtained_at" ) ;
 	~lifetime = JSONGetElement ( $package ; "expires_in" ) ;
 	~deadlineType = JSONGetElementType ( $package ; "refreshNotBefore" ) ;
 	~deadline = JSONGetElement ( $package ; "refreshNotBefore" )
 ] ;
 	JSONGetElementType ( $package ; "" ) = JSONObject and
-	JSONGetElementType ( $package ; "access_token" ) = JSONString and not IsEmpty ( JSONGetElement ( $package ; "access_token" ) ) and
-	JSONGetElementType ( $package ; "refresh_token" ) = JSONString and not IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) and
-	JSONGetElementType ( $package ; "token_type" ) = JSONString and Exact ( Lower ( JSONGetElement ( $package ; "token_type" ) ) ; "bearer" ) and
-	JSONGetElementType ( $package ; "obtained_at" ) = JSONNumber and ~obtained > 0 and ~obtained = Int ( ~obtained ) and
-	JSONGetElementType ( $package ; "expires_in" ) = JSONNumber and ~lifetime > 0 and ~lifetime = Int ( ~lifetime ) and
-	JSONGetElementType ( $package ; "expires_at" ) = JSONNumber and JSONGetElement ( $package ; "expires_at" ) = ~obtained + ~lifetime and
+	not IsEmpty ( JSONGetElement ( $package ; "access_token" ) ) and
+	not IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) and
+	Exact ( Lower ( JSONGetElement ( $package ; "token_type" ) ) ; "bearer" ) and
+	~obtained > 0 and ~obtained = Int ( ~obtained ) and
+	~lifetime > 0 and ~lifetime = Int ( ~lifetime ) and
+	JSONGetElement ( $package ; "expires_at" ) = ~obtained + ~lifetime and
 	( IsEmpty ( FilterValues ( JSONListKeys ( $package ; "" ) ; "refreshNotBefore" ) ) or
 		( ~deadlineType = JSONNumber and ~deadline ≥ ~obtained and ~deadline = Int ( ~deadline ) ) )
-)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isPackageValid</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[$isPackageValid and ( IsEmpty ( $rejectedToken ) or $hasLoadedRecord )]]></Calculation></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$hasLoadedRecord]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.OAUTH.TOKEN</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "AUTHORIZATION_REQUIRED" ; "No readable complete token package is saved." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Find the Users credential record</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>Use the dedicated layout to preserve the caller’s found set. The first Set Field sets a find criterion.</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: choose the layout and stable-key Set Field target. Add the direct stable-key reference in the exact-match check. Bind the same record in EnsureToken and TokenRequest.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$areBindingsReady</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$userKey</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not $areBindingsReady or IsEmpty ( $userKey )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONFIG_REQUIRED" ; "Bind the Users credential layout and fields." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( WindowMode ) ≠ 0 or Get ( RecordOpenState ) ≠ 0 or Get ( TransactionOpenState )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_CONTEXT_FAILED" ; "Use Browse mode with no caller edits or transaction." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( LayoutNumber )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$originalLayoutNumber</Name></Step>
-  <Step enable="True" id="6" name="Go to Layout"><LayoutDestination value="SelectedLayout"/><Layout id="0" name=""/></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_CONTEXT_FAILED" ; "Could not enter the credential layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="22" name="Enter Find Mode"><Pause state="False"/></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not enter Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA["==" & Quote ( $userKey )]]></Calculation></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not set the stable-key find criterion." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="28" name="Perform Find"><Restore state="False"/></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>A native FileMaker find error (including 401 for no matching record) is a binding/data failure. It is unrelated to HTTP 401.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not find the designated Users credential record." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( FoundCount ) ≠ 1 or not Exact ( /* BINDING REQUIRED: direct Users stable key */ "" ; $userKey )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CREDENTIAL_RECORD_INVALID" ; "The stable key must identify exactly one Users record." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: replace the empty expression with the direct encrypted package field.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["" /* direct Users encrypted package */]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.OAUTH.TOKEN</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$package</Name></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>Restore the caller layout before selecting or refreshing a token. A failed restore stops the call.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( LayoutNumber ) ≠ $originalLayoutNumber]]></Calculation></Step>
-  <Step enable="True" id="6" name="Go to Layout"><LayoutDestination value="LayoutNumberByCalc"/><Layout><Calculation><![CDATA[$originalLayoutNumber]]></Calculation></Layout></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not restore the caller layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$originalLayoutNumber</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$hasLoadedRecord</Name></Step>
-  <Step enable="True" id="73" name="End Loop"/>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Use or renew the access token</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>Expiry and an API rejection can trigger early renewal. An explicit deadline from Exact always takes precedence.</Text></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$now</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$now < JSONGetElement ( $package ; "expires_at" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isUnexpired</Name></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>If another session already saved a different, unexpired token, return it for the API retry without a token POST.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$isUnexpired and not IsEmpty ( $rejectedToken ) and
-not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>Keep the current token before the nominal 570-second refresh point if the API has not rejected it.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$isUnexpired and IsEmpty ( $rejectedToken ) and
+)]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$isPackageValid</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[$isPackageValid and ( $hasLoadedPackage or IsEmpty ( $rejectedToken ) )]]></Calculation>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[$hasLoadedPackage]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "AUTHORIZATION_REQUIRED" ; "The saved Exact token package is missing, unreadable or invalid." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>After the single record load, the next iteration either accepts the package or stops. Never repeat the find.</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Find the Users credential record</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Use the dedicated layout to preserve the caller’s found set. The first Set Field sets a find criterion.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Get ( UUID )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$windowName</Name>
+  </Step>
+  <Step enable="True" id="122" name="New Window">
+    <DisableStepCollapsed state="False"/>
+    <LayoutDestination value="SelectedLayout"/>
+    <Name>
+      <Calculation><![CDATA[$windowName]]></Calculation>
+    </Name>
+    <NewWndStyles DimParentWindow="No" Toolbars="Yes" MenuBar="Yes" Style="Document" Close="Yes" Minimize="Yes" Maximize="Yes" Resize="Yes" Styles="1076299266"/>
+    <Layout id="383" name="T03_USERS | TABLE"/>
+  </Step>
+  <Step enable="True" id="22" name="Enter Find Mode">
+    <DisableStepCollapsed state="False"/>
+    <Pause state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="True"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not enter Find mode in the credential window." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="76" name="Set Field">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[$scheduledAccount]]></Calculation>
+    <Field table="T03_USERS" id="21" name="accountName"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="True"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not set the credential account find criterion." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="28" name="Perform Find">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>A native FileMaker find error (including 401 for no matching record) is a binding/data failure. It is unrelated to HTTP 401.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not find the designated Users credential record." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[Get ( FoundCount ) ≠ 1]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "CREDENTIAL_RECORD_INVALID" ; "The stable key must identify exactly one Users record." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[T03_USERS::exactAuthData]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$$EXACT.OAUTH.TOKEN</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$package</Name>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Validate this saved package on the next iteration, then close only the credential window before selecting or refreshing a token.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[True]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$hasLoadedPackage</Name>
+  </Step>
+  <Step enable="True" id="73" name="End Loop">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="121" name="Close Window">
+    <DisableStepCollapsed state="False"/>
+    <LimitToWindowsOfCurrentFile state="True"/>
+    <Window value="ByName"/>
+    <Name>
+      <Calculation><![CDATA[$windowName]]></Calculation>
+    </Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Use or renew the access token</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Expiry and an API rejection can trigger early renewal. An explicit deadline from Exact always takes precedence.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$now</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[$now < JSONGetElement ( $package ; "expires_at" )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$isUnexpired</Name>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>If another session already saved a different, unexpired token, return it for the API retry without a token POST.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[$isUnexpired and not IsEmpty ( $rejectedToken ) and
+not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Keep the current token before the nominal 570-second refresh point if the API has not rejected it.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[$isUnexpired and IsEmpty ( $rejectedToken ) and
 $now < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
-	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570 )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>If the existing token is unusable, wait only when Exact explicitly assigned a future Retry-After deadline.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
-$now < JSONGetElement ( $package ; "refreshNotBefore" )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "TOKEN_DEFERRED" ; "Exact has deferred refresh and there is no usable access token." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="1" name="Perform Script"><Script id="0" name="Exact.OAuth.RefreshToken"/><Calculation><![CDATA[Param.Make ( JSONSetElement ( "{}" ;
+	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570 )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>If the existing token is unusable, wait only when Exact explicitly assigned a future Retry-After deadline.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
+$now < JSONGetElement ( $package ; "refreshNotBefore" )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "TOKEN_DEFERRED" ; "Exact has deferred refresh and there is no usable access token." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="1" name="Perform Script">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Param.Make ( JSONSetElement ( "{}" ;
 	[ "package" ; $package ; JSONObject ] ;
 	[ "rejectedAccessToken" ; $rejectedToken ; JSONString ]
-) )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.Capture]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+) )]]></Calculation>
+    <Script id="1343" name="Exact.OAuth.RefreshToken"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Response.Capture]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Let ( [
 	~data = Response.GetData
 ] ;
 	If ( JSONGetElementType ( ~data ; "" ) = JSONObject ;
@@ -194,49 +688,160 @@ $now < JSONGetElement ( $package ; "refreshNotBefore" )]]></Calculation></Step>
 		) ;
 		""
 	)
-)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Response.IsOK]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.GetErrorUserMessage]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$userMessage</Name></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "TOKEN.REFRESH_FAILED" ; "Could not renew the Exact access token." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.GetData]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
-  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
-  <Step enable="True" id="73" name="End Loop"/>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Restore caller context</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>Leave any find or edit started here. Preserve the original failure if cleanup also fails.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( $originalLayoutNumber )]]></Calculation></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( WindowMode ) = 1]]></Calculation></Step>
-  <Step enable="True" id="55" name="Enter Browse Mode"><Pause state="False"/></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set and IsEmpty ( Error.Get )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not leave Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( LayoutNumber ) ≠ $originalLayoutNumber and Get ( WindowMode ) = 0 and Get ( RecordOpenState ) = 0]]></Calculation></Step>
-  <Step enable="True" id="6" name="Go to Layout"><LayoutDestination value="LayoutNumberByCalc"/><Layout><Calculation><![CDATA[$originalLayoutNumber]]></Calculation></Layout></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set and IsEmpty ( Error.Get )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONTEXT_RESTORE_FAILED" ; "Could not restore the caller layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>Show the actionable message in FileMaker Pro. A server caller receives the same userMessage in its result.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.GetUserMessage ) and Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" )]]></Calculation></Step>
-  <Step enable="True" id="87" name="Show Custom Dialog"><Title><Calculation><![CDATA["Exact Online"]]></Calculation></Title><Message><Calculation><![CDATA[Error.GetUserMessage]]></Calculation></Message><Buttons><Button CommitState="False"><Calculation><![CDATA["OK"]]></Calculation></Button></Buttons></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[FMError.Clear]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
-  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Log and return</Text></Step>
-  <Step enable="True" id="89" name="# (comment)"><Text>Log sanitized snapshots once. The result uses the current framework error state.</Text></Step>
-  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
-  <Step enable="True" id="164" name="Perform Script on Server"><WaitForCompletion state="False"/><Script id="1330" name="(94000) Creeer foutmelding"/><Calculation><![CDATA[Error.Get]]></Calculation></Step>
-  <Step enable="True" id="70" name="End If"/>
-  <Step enable="True" id="89" name="# (comment)"><Text>SECURITY: Parent must use Error.Safe and hash only accessToken in the captured result. Keep known safe fields readable and omit unclassified content.</Text></Step>
-  <Step enable="True" id="103" name="Exit Script"><Calculation><![CDATA[Response.Make ( $data )]]></Calculation></Step>
+)]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeChildResponseData</Name>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not Response.IsOK]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$context</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Response.GetErrorUserMessage]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$userMessage</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "TOKEN.REFRESH_FAILED" ; "Could not renew the Exact access token." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Response.GetData]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="73" name="End Loop">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Show the actionable message in FileMaker Pro. A server caller receives the same userMessage in its result.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( Error.GetUserMessage )]]></Calculation>
+  </Step>
+  <Step enable="True" id="87" name="Show Custom Dialog">
+    <DisableStepCollapsed state="False"/>
+    <Title>
+      <Calculation><![CDATA["Exact Online"]]></Calculation>
+    </Title>
+    <Message>
+      <Calculation><![CDATA[Error.GetUserMessage]]></Calculation>
+    </Message>
+    <AutoCloseTimer HasTimer="False"/>
+    <Buttons>
+      <Button CommitState="False">
+        <Calculation><![CDATA["OK"]]></Calculation>
+      </Button>
+      <Button CommitState="False"/>
+      <Button CommitState="False"/>
+    </Buttons>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>────────────────────────────────────────</Text>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Log and return</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Log sanitized snapshots once. The result uses the current framework error state.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="164" name="Perform Script on Server">
+    <WaitForCompletion state="False"/>
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Error.Get]]></Calculation>
+    <Script id="1330" name="(94000) Creeer foutmelding"/>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="103" name="Exit Script">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Response.Make ( $data )]]></Calculation>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
 </fmxmlsnippet>

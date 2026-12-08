@@ -7,6 +7,7 @@ The XML files contain pasteable script steps. The text files show the same steps
 | FileMaker script | Action | Readable steps | Pasteable XML |
 |---|---|---|---|
 | `Exact.API.Request` | HTTP/authentication recovery draft; shared quota binding remains pending. | [Script steps](new-and-updated/Exact.API.Request.txt) | [XML](new-and-updated/Exact.API.Request.xml) |
+| `Exact.API.Test.AccountLookup` | Manual GET smoke test for designated account `999999`; bind the worker target before running. | [Script steps](new-and-updated/Exact.API.Test.AccountLookup.txt) | [XML](new-and-updated/Exact.API.Test.AccountLookup.xml) |
 | `Exact.OAuth.EnsureToken` | Select from cache or record and call RefreshToken only when needed. | [Script steps](new-and-updated/Exact.OAuth.EnsureToken.txt) | [XML](new-and-updated/Exact.OAuth.EnsureToken.xml) |
 | `Exact.OAuth.RefreshToken` | Renew a saved pair and return a usable access token or deferral. | [Script steps](new-and-updated/Exact.OAuth.RefreshToken.txt) | [XML](new-and-updated/Exact.OAuth.RefreshToken.xml) |
 | `Exact.OAuth.ExchangeCode` | Complete a matched browser callback and confirm the initial token save. | [Script steps](new-and-updated/Exact.OAuth.ExchangeCode.txt) | [XML](new-and-updated/Exact.OAuth.ExchangeCode.xml) |

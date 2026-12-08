@@ -38,35 +38,25 @@ Loop
         Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_CLIENT_REQUIRED" ; "Start authorization in FileMaker Pro." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    If [ not Exact ( Get ( AccountName ) ; "exact-online" ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_ACCOUNT_REQUIRED" ; "Sign in to FileMaker as exact-online." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     
     # ────────────────────────────────────────
     // # MARK: Create the pending browser attempt
     # Generate the state here so opening the browser needs no credential lookup or worker call. A new attempt replaces the previous one.
     Set Variable [ $clientId ; Value: ExactOAuthClientId ]
-    If [ IsEmpty ( $clientId ) or Exact ( $clientId ; "?" ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "CONFIG_REQUIRED" ; "Set the public Exact app ID in ExactOAuthClientId." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     Set Variable [ $state ; Value: ExactOAuthStatePrefix & Get ( UUID ) ]
     Set Variable [ $$EXACT.OAUTH.PENDING ; Value: $state ]
     
     # ────────────────────────────────────────
     // # MARK: Open browser consent
     # Pass the state through the provider URL. If launch fails, clear the session attempt and log only the numeric native error.
-    Set Variable [ $redirectUri ; Value: "https://genabeek.nl/oauth2callback" ]
     Set Variable [ $url ; Value: "https://start.exactonline.nl/api/oauth2/auth?response_type=code" &
 "&client_id=" & GetAsURLEncoded ( $clientId ) &
-"&redirect_uri=" & Substitute ( GetAsURLEncoded ( $redirectUri ) ; ":" ; "%3A" ) &
+"&redirect_uri=" & Substitute ( GetAsURLEncoded ( OauthRedirectUri ) ; ":" ; "%3A" ) &
 "&state=" & GetAsURLEncoded ( $state ) ]
     Open URL [ With dialog: Off ; In external browser ; $url ]
     If [ FMError.Set ]
         Set Variable [ $$EXACT.OAUTH.PENDING ; Value: "" ]
         Set Variable [ $context ; Value: JSONSetElement ( "{}" ; "nativeCode" ; FMError.GetCode ; JSONNumber ) ]
-        Set Variable [ $r ; Value: FMError.Clear ]
         Set Variable [ $r ; Value: Error.Safe ( "BROWSER_OPEN_FAILED" ; "FileMaker could not open the Exact authorization URL." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If

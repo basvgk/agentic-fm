@@ -24,15 +24,15 @@ Use the existing Google authorization URL builder and Google token script result
 
 ## Paste the scripts in order
 
-| Order | Target in Script Workspace | Steps |
-|---:|---|---|
-| 1 | `Exact.OAuth.TokenRequest` | [Shared token POST and save](new-and-updated/Exact.OAuth.TokenRequest.xml) |
-| 2 | `Exact.OAuth.RefreshToken` | [Renew a saved pair](new-and-updated/Exact.OAuth.RefreshToken.xml) |
-| 3 | `Exact.OAuth.ExchangeCode` | [Complete browser consent](new-and-updated/Exact.OAuth.ExchangeCode.xml) |
-| 4 | `Exact.OAuth.EnsureToken` | [Select a usable token](new-and-updated/Exact.OAuth.EnsureToken.xml) |
-| 5 | `Exact.OAuth.Authorize` | [Open browser consent](new-and-updated/Exact.OAuth.Authorize.xml) |
-| 6 | `Exact.API.Request` | [HTTP worker draft](new-and-updated/Exact.API.Request.xml). The shared pause binding remains pending. |
-| 7 | Existing `ProcessAuthExternal` | [Shared callback with the Exact route added](new-and-updated/ProcessAuthExternal.xml) |
+| Order | Target in Script Workspace | Steps | Status |
+|---:|---|---|---|
+| 1 | `Exact.OAuth.TokenRequest` | [Shared token POST and save](new-and-updated/Exact.OAuth.TokenRequest.xml) | Done |
+| 2 | `Exact.OAuth.RefreshToken` | [Renew a saved pair](new-and-updated/Exact.OAuth.RefreshToken.xml) | Done |
+| 3 | `Exact.OAuth.ExchangeCode` | [Complete browser consent](new-and-updated/Exact.OAuth.ExchangeCode.xml) | Done |
+| 4 | `Exact.OAuth.EnsureToken` | [Select a usable token](new-and-updated/Exact.OAuth.EnsureToken.xml) | Done |
+| 5 | `Exact.OAuth.Authorize` | [Open browser consent](new-and-updated/Exact.OAuth.Authorize.xml) | Done |
+| 6 | `Exact.API.Request` | [HTTP worker draft](new-and-updated/Exact.API.Request.xml). The shared pause binding remains pending. | Done |
+| 7 | Existing `ProcessAuthExternal` | [Shared callback with the Exact route added](new-and-updated/ProcessAuthExternal.xml) | Done |
 
 For each row, load its XML into the FileMaker clipboard. For example, from the repository root on the Mac running FileMaker Pro:
 
@@ -45,7 +45,9 @@ Paste with **⌘V** into the target script's steps pane. For the existing callba
 ## Bind and verify before use
 
 1. In **Manage Database**, make a dedicated occurrence of the existing Users table and a form layout based on it. Use a layout without navigation or commit triggers and keep this occurrence off ordinary user layouts so a find preserves their found sets.
+>>Done
 2. In **EnsureToken** and **TokenRequest** select that same direct layout and stable-key find field. Bind the stable key value and direct stable-key verification calculation. In **EnsureToken**, select the direct package read field in the marked calculation. In **TokenRequest**, bind the direct encrypted package read used for rejected-token comparison and select that same field as the write target. Set `$areBindingsReady` to True in each after binding. In **TokenRequest**, bind the protected app secret. If a distinct scheduling account is used, set it in both scripts.
+>>
 3. Verify that the HTTPS handler rejects duplicate callback parameters and mixed success/error data, and that the FileMaker parser accepts a state-only denial. With synthetic values, inspect the framework log from an invalid callback or failed token request and the plaintext result and hashed parent error snapshots from a successful token check. Review the existing Google token script’s diagnostic paths separately.
 4. Run the callback and refresh acceptance cases in the test copy, including a Gmail round-trip. Record the observed results before applying the replacement to the hosted file. [Acceptance tests](../tests/TEST_CASES.md#exactoauthauthorize)
 

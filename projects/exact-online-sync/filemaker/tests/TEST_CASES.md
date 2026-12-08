@@ -1,6 +1,6 @@
 # FileMaker script test cases
 
-Status: planned test matrix; OAuth/cache and HTTP draft sources are implemented in the repository; none has been installed or run in FileMaker. These cases become executable acceptance checks as each script is built. Do not mark a case passed based on a Postman result. Run FileMaker tests only with a designated test customer in Exact division `2611356`; no live write is authorized by this file.
+Status: API-01 passed in FileMaker on 8 December 2026, as reported by the user; account `999999` data was obtained. Other cases remain pending unless marked otherwise. Do not mark a case passed based on a Postman result. Run FileMaker tests only with a designated test customer in Exact division `2611356`; no live write is authorized by this file.
 
 ## How to use this file
 
@@ -27,6 +27,42 @@ This checklist is not authorization to create or update a live Exact account. Do
 
 ## `Exact.API.Request`
 
+### Completed cycle: API-01 — account 999999 lookup
+
+Use [Exact.API.Test.AccountLookup](../scripts/new-and-updated/Exact.API.Test.AccountLookup.txt)
+([pasteable XML](../scripts/new-and-updated/Exact.API.Test.AccountLookup.xml)). This calls
+the installed worker once with the all-Accounts GET from Postman request 02:
+division `2611356`, `$filter=trim(Code) eq '999999'`,
+`$select=ID,Code,Name,IsSales,Status`, `$top=5`.
+
+1. Create `Exact.API.Test.AccountLookup` in the test file and paste its XML steps.
+2. Select the existing `Exact.API.Request` in the empty **Perform Script** step,
+   then set `$isRequestBound` to `True`. Keep the installed OAuth configuration and authorization.
+3. Run manually in FileMaker Pro with no parameter. Expect
+   `PASS: account 999999 found once (HTTP 200).` The test requires a complete top-level
+   `d` array, exactly one account, a nonempty string ID and the expected string Code
+   after removing only leading spaces. It returns a safe summary through `Response.Make`.
+4. Record the dialog outcome in API-01 below with the run date. Report Pass / Fail / Blocked
+   and, on failure, the displayed error code, error ID and numeric diagnostics.
+   Keep tokens and customer response bodies out of the report.
+
+Prepared and successfully run in FileMaker on 8 December 2026 (user-reported).
+This cycle checks one account read; authentication recovery and writes retain their separate cases.
+
+8 December 2026 observation: the user ran the lookup and reported `$queryString = ?`
+with the expected `$filter`, `$select` and numeric `$top` in `$query`.
+The worker constructed double-quoted JSON bracket selectors through `Quote ( ~key )`.
+Corrected the selector to `"['" & ~key & "']"`, matching FileMaker's single-quoted
+bracket notation. The subsequent run reached EnsureToken, confirming progress past
+the query-string validation.
+
+Final observation, 8 December 2026: user reported, “Test successfull. Account 999999 data obtained.”
+API-01 is **Pass** based on this FileMaker run. The ordinary authenticated account-read
+path succeeded after the corrections. This result does not establish which cache or
+refresh path was used, nor prove automatic 401 recovery or account writes.
+
+### Request fixtures and acceptance cases
+
 Parameter contract proposed in [FileMaker README](../README.md):
 
 ```json
@@ -42,7 +78,7 @@ The example is a read-only shape only. Replace the example with a request whose 
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
-| API-01 | Confirmed GET | Paste a Postman-verified GET parameter; run request script. | Compact result contains observed HTTP status, response body, and no transport error. | Pending FileMaker run |
+| API-01 | Confirmed GET | Run `Exact.API.Test.AccountLookup` for account `999999` through the installed worker. | Compact result contains observed HTTP status, response body, and no transport error. | **Pass — 2026-12-08, user-reported FileMaker run:** test successful; account `999999` data obtained. |
 | API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns HTTP status code `201` with `d.ID`; PUT returns `204` with an empty body. Both require GET verification. Only the observed 401 authentication rejection permits one recovery/retry; no replay on uncertain transport. | Pending FileMaker run |
 | API-03 | HTTP error response | Use an exact failure fixture/response behavior already observed in Postman. | HTTP status is returned distinctly from FileMaker transport/script errors; business response may contain sensitive data; error snapshots contain fingerprints, not plaintext. | Pending FileMaker run |
 | API-04 | Transport/invalid response | Use a safe local simulation if available; otherwise use a controlled, documented endpoint failure. | Transport failure is distinguishable; no response is treated as a successful empty result. No automatic POST retry. | Pending FileMaker run |

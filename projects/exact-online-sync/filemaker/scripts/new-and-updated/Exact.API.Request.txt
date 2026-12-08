@@ -35,7 +35,6 @@ Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
 Set Variable [ $r ; Value: Trace.Init ]
 Set Variable [ $data ; Value: "" ]
 Set Variable [ $context ; Value: "{}" ]
-Set Variable [ $safeParameter ; Value: "" ]
 Set Variable [ $safeChildResponseData ; Value: "" ]
 Loop
     
@@ -43,50 +42,16 @@ Loop
     // # MARK: Validate destination and request
     # Fixed HTTPS origin, fixed sync division. The shared division pause must be bound before enabling this draft.
     Set Variable [ $payload ; Value: Param.Payload ]
-    If [ JSONGetElementType ( $payload ; "" ) ≠ JSONObject ]
-        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "Expected a request object." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     Set Variable [ $method ; Value: JSONGetElement ( $payload ; "method" ) ]
     Set Variable [ $path ; Value: JSONGetElement ( $payload ; "path" ) ]
-    # Log the method and known resource path. Omit customer identifiers, query values, and the request body.
-    Set Variable [ $safeParameter ; Value: JSONSetElement ( "{}" ;
-	[ "method" ; Case (
-		Exact ( $method ; "GET" ) ; "GET" ;
-		Exact ( $method ; "POST" ) ; "POST" ;
-		Exact ( $method ; "PUT" ) ; "PUT" ;
-		""
-	) ; JSONString ] ;
-	[ "path" ; Case (
-		Exact ( $path ; "/api/v1/current/Me" ) ; "/api/v1/current/Me" ;
-		Exact ( $path ; "/api/v1/2611356/financial/GLAccounts" ) ; "/api/v1/2611356/financial/GLAccounts" ;
-		Exact ( $path ; "/api/v1/2611356/crm/Accounts" ) ; "/api/v1/2611356/crm/Accounts" ;
-		Exact ( Left ( $path ; Length ( "/api/v1/2611356/crm/Accounts(" ) ) ; "/api/v1/2611356/crm/Accounts(" ) ;
-			"/api/v1/2611356/crm/Accounts(<id omitted>)" ;
-		"<unrecognized path omitted>"
-	) ; JSONString ] ;
-	[ "hasQuery" ; not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "query" ) ) ; JSONBoolean ] ;
-	[ "hasBody" ; not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "body" ) ) ; JSONBoolean ]
-) ]
-    If [ JSONGetElementType ( $payload ; "method" ) ≠ JSONString or not ( Exact ( $method ; "GET" ) or Exact ( $method ; "POST" ) or Exact ( $method ; "PUT" ) ) or
-JSONGetElementType ( $payload ; "path" ) ≠ JSONString or
-not ( Exact ( Left ( $path ; Length ( "/api/v1/2611356/" ) ) ; "/api/v1/2611356/" ) or Exact ( $path ; "/api/v1/current/Me" ) ) or
-PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $path ; ".." ) or PatternCount ( $path ; "%" ) or PatternCount ( $path ; Char ( 13 ) ) or PatternCount ( $path ; Char ( 10 ) ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Use an allowed method and a relative API path in the configured division." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     Set Variable [ $query ; Value: Case ( IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "query" ) ) ; "{}" ; JSONGetElement ( $payload ; "query" ) ) ]
-    If [ JSONGetElementType ( $query ; "" ) ≠ JSONObject or ( $method ≠ "GET" and JSONGetElementType ( $payload ; "body" ) ≠ JSONObject ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "query must be an object; POST/PUT require an object body." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     Set Variable [ $queryString ; Value: While ( [
 	~keys = JSONListKeys ( $query ; "" ) ; ~i = 1 ; ~result = "" ; ~valid = True
 ] ;
 	~i ≤ ValueCount ( ~keys ) and ~valid ;
 	[
 		~key = GetValue ( ~keys ; ~i ) ;
-		~selector = "[" & Quote ( ~key ) & "]" ;
+		~selector = "['" & ~key & "']" ;
 		~type = JSONGetElementType ( $query ; ~selector ) ;
 		~valid = ~type = JSONString or ~type = JSONNumber or ~type = JSONBoolean ;
 		~result = ~result & If ( ~i > 1 ; "&" ; "" ) & GetAsURLEncoded ( ~key ) & "=" & GetAsURLEncoded ( JSONGetElement ( $query ; ~selector ) ) ;
@@ -94,18 +59,33 @@ PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $
 	] ;
 	If ( ~valid ; ~result ; "?" )
 ) ]
-    If [ Exact ( $queryString ; "?" ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Query values must be strings, numbers or booleans." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
-    # BINDING REQUIRED: replace False with the shared division pause check. Leave False until quota stop/resume state is wired. Customer sync must honor that same state.
-    Set Variable [ $areRequestsAllowed ; Value: False ]
-    If [ not $areRequestsAllowed ]
-        Set Variable [ $r ; Value: Error.Safe ( "DIVISION_PAUSED" ; "Bind and honor the shared division request pause before sending HTTP." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     Set Variable [ $tokenUrl ; Value: "https://start.exactonline.nl" & $path & If ( IsEmpty ( $queryString ) ; "" ; "?" & $queryString ) ]
     Set Variable [ $requestBody ; Value: Case ( $method ≠ "GET" ; JSONGetElement ( $payload ; "body" ) ; "" ) ]
+    
+    If [ JSONGetElementType ( $payload ; "" ) ≠ JSONObject ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "Expected a request object." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
+    # Log the method and known resource path. Omit customer identifiers, query values, and the request body.
+    If [ JSONGetElementType ( $payload ; "method" ) ≠ JSONString or not ( Exact ( $method ; "GET" ) or Exact ( $method ; "POST" ) or Exact ( $method ; "PUT" ) ) or
+JSONGetElementType ( $payload ; "path" ) ≠ JSONString or
+not ( Exact ( Left ( $path ; Length ( "/api/v1/2611356/" ) ) ; "/api/v1/2611356/" ) or Exact ( $path ; "/api/v1/current/Me" ) ) or
+PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $path ; ".." ) or PatternCount ( $path ; "%" ) or PatternCount ( $path ; Char ( 13 ) ) or PatternCount ( $path ; Char ( 10 ) ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Use an allowed method and a relative API path in the configured division." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
+    If [ JSONGetElementType ( $query ; "" ) ≠ JSONObject or ( $method ≠ "GET" and JSONGetElementType ( $payload ; "body" ) ≠ JSONObject ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "query must be an object; POST/PUT require an object body." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
+    If [ Exact ( $queryString ; "?" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Query values must be strings, numbers or booleans." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
     
     # ────────────────────────────────────────
     // # MARK: Get token and send one authenticated request
@@ -128,14 +108,13 @@ PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $
 	)
 ) ]
         If [ not Response.IsOK ]
-            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
             Set Variable [ $userMessage ; Value: Response.GetErrorUserMessage ]
-            Set Variable [ $r ; Value: Error.Safe ( "AUTH.TOKEN_FAILED" ; "Could not obtain an Exact access token." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "AUTH.TOKEN_FAILED" ; "Could not obtain an Exact access token." ; $userMessage ; $context ; $params; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
         Set Variable [ $accessToken ; Value: JSONGetElement ( Response.GetData ; "accessToken" ) ]
         If [ JSONGetElementType ( Response.GetData ; "accessToken" ) ≠ JSONString or IsEmpty ( $accessToken ) ]
-            Set Variable [ $r ; Value: Error.Safe ( "TOKEN_RESULT_INVALID" ; "The token worker returned no usable access token." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "TOKEN_RESULT_INVALID" ; "The token worker returned no usable access token." ; "" ; $context ; $params; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
         Set Variable [ $headers ; Value: "" ]
@@ -151,7 +130,6 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
         Insert from URL [ Select ; With dialog: Off ; Target: $tokenBody ; $tokenUrl ; Verify SSL Certificates ; cURL options: $httpOptions ]
         If [ FMError.Set ]
             Set Variable [ $nativeCode ; Value: FMError.GetCode ]
-            Set Variable [ $r ; Value: FMError.Clear ]
         End If
         Set Variable [ $normalizedHeaders ; Value: Substitute ( $headers ; [ Char ( 13 ) & Char ( 10 ) ; ¶ ] ; [ Char ( 10 ) ; ¶ ] ) ]
         Set Variable [ $finalHeaders ; Value: While (
@@ -180,7 +158,7 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
         # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
         If [ $httpStatus < 200 or $httpStatus > 599 or
 ( $nativeCode ≠ 0 and not ( $nativeCode = 1627 and $httpStatus = 401 ) ) ]
-            Set Variable [ $r ; Value: Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $params ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
         
@@ -211,7 +189,7 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; "bearer" ) ]
             # A second authentication rejection means the one recovery attempt failed. Stop and ask for manual authorization.
             If [ $attempt ≥ 2 ]
-                Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "Exact still rejected authentication after recovery." ; "Exact Online authorization could not be renewed. Please authorize again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "Exact still rejected authentication after recovery." ; "Exact Online authorization could not be renewed. Please authorize again." ; $context ; $params; $safeChildResponseData ) ]
                 Exit Loop If [ True ]
             End If
             # On the next pass, EnsureToken reloads the record and uses a newer bearer token or runs one refresh.
@@ -228,7 +206,7 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
     # Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; shared pause persistence remains a required binding.
     # HTTP 429 means Exact is limiting requests. Return a quota error and stop the batch. Neither refresh nor retry here.
     If [ $httpStatus = 429 ]
-        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; stop the batch and persist the shared division pause before any further calls." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; stop the batch and persist the shared division pause before any further calls." ; "" ; $context ; $params; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
     # Return the HTTP status and body as received. The endpoint caller decides which status and body confirm success.
@@ -245,9 +223,6 @@ If [ not IsEmpty ( Error.Get ) ]
 End If
 # SECURITY: The HTTP response body may contain customer data. Parent must use Error.Safe, preserve approved metadata, and hash only identified sensitive fields. Omit unclassified content.
 If [ Exact ( Error.GetCode ; "AUTHORIZATION_REQUIRED" ) and Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) ]
-    Show Custom Dialog [ "Exact Online" ; Error.GetUserMessage ; Buttons: commit=False, label="OK" ]
-    If [ FMError.Set ]
-        Set Variable [ $r ; Value: FMError.Clear ]
-    End If
+    Show Custom Dialog [ "Exact Online" ; Error.GetUserMessage ; Buttons: commit=False, label="OK" | commit=False | commit=False ]
 End If
 Exit Script [ Text Result: Response.Make ( $data ) ]

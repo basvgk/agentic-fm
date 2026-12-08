@@ -39,20 +39,17 @@ Loop
     Set Variable [ $state ; Value: JSONGetElement ( $payload ; "state" ) ]
     Set Variable [ $code ; Value: JSONGetElement ( $payload ; "code" ) ]
     Set Variable [ $safeParameter ; Value: JSONSetElement ( "{}" ;
-	[ "state" ; If ( JSONGetElementType ( $payload ; "state" ) = JSONString and not IsEmpty ( JSONGetElement ( $payload ; "state" ) ) ;
-		"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "state" ) ; "SHA256" ) ) ; "" ) ; JSONString ] ;
-	[ "code" ; If ( JSONGetElementType ( $payload ; "code" ) = JSONString and not IsEmpty ( JSONGetElement ( $payload ; "code" ) ) ;
-		"[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "code" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
+	[ "state" ; If ( not IsEmpty ( $state  ) ; "[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "state" ) ; "SHA256" ) ) ; "" ) ; JSONString ] ;
+	[ "code" ; If (  not IsEmpty ( $code ) ; "[hashed] " & HexEncode ( CryptDigest ( JSONGetElement ( $payload ; "code" ) ; "SHA256" ) ) ; "" ) ; JSONString ]
 ) ]
-    If [ not Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) or
-not Exact ( Get ( AccountName ) ; "exact-online" ) ]
-        Set Variable [ $r ; Value: Error.Safe ( "EXACT_SESSION_REQUIRED" ; "Use the initiating FileMaker Pro session as exact-online." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+    If [ not Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "EXACT_SESSION_REQUIRED" ; "Use Filemaker Pro." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    If [ JSONGetElementType ( $payload ; "state" ) ≠ JSONString or IsEmpty ( $state ) or
+    If [ IsEmpty ( $state ) or
 not Exact ( $state ; $$EXACT.OAUTH.PENDING ) or
 not Exact ( Left ( $state ; Length ( ExactOAuthStatePrefix ) ) ; ExactOAuthStatePrefix ) or
-JSONGetElementType ( $payload ; "code" ) ≠ JSONString or IsEmpty ( $code ) ]
+IsEmpty ( $code ) ]
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_CALLBACK" ; "Missing code or mismatched pending state." ; "Start Exact Online authorization again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
@@ -77,7 +74,6 @@ JSONGetElementType ( $payload ; "code" ) ≠ JSONString or IsEmpty ( $code ) ]
 	)
 ) ]
     If [ not Response.IsOK ]
-        Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
         Set Variable [ $userMessage ; Value: Response.GetErrorUserMessage ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN.EXCHANGE_FAILED" ; "Could not complete the Exact authorization code exchange." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
@@ -87,16 +83,13 @@ JSONGetElementType ( $payload ; "code" ) ≠ JSONString or IsEmpty ( $code ) ]
 End Loop
 # Show the actionable message in FileMaker Pro. A server caller receives the same userMessage in its result.
 If [ not IsEmpty ( Error.GetUserMessage ) and Exact ( LeftWords ( Get ( ApplicationVersion ) ; 1 ) ; "Pro" ) ]
-    Show Custom Dialog [ "Exact Online" ; Error.GetUserMessage ; Buttons: commit=False, label="OK" ]
-    If [ FMError.Set ]
-        Set Variable [ $r ; Value: FMError.Clear ]
-    End If
+    Show Custom Dialog [ "Exact Online" ; Error.GetUserMessage ; Buttons: commit=False, label="OK" | commit=False | commit=False ]
 End If
 
 # ────────────────────────────────────────
 // # MARK: Log and return
 # Log sanitized snapshots once. The result uses the current framework error state.
-If [ not IsEmpty ( Error.Get ) ]
+If [ Error.HasError ]
     Set Variable [ $data ; Value: "" ]
     Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
 End If
