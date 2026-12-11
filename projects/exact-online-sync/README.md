@@ -13,6 +13,10 @@ VanGenabeek’s native FileMaker CRM → Exact Online NL customer sync for divis
 | [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md) | Planned checks for the callback, refresh, request handling and customer sync. |
 | [Exact API reference](docs/EXACT_API.md) | Authorization, commands, response examples and verification gaps. |
 | [Field mapping](mapping/accounts.csv) | Payload fields, sources and fixed values. |
+| [Customer hash and tag](filemaker/README.md#hash-and-change-detection) | Shared ExactAccountHash CF, existing sync fields, installation and snapshot calculations. |
+| [Initial sync design](filemaker/README.md#initial-sync-of-approximately-36000-customers) | Complete paged inventory, indexed staging, local comparison and grouped verification for approximately 36,000 customers. |
+| [ExactSync field export](filemaker/schema/ExactSync.fields.xml) | Supplied field names/IDs; TO ExactSync confirmed by the user. |
+| [Fetch ExactSync in blocks](filemaker/scripts/REPLACE_INSTRUCTIONS.md#fetch-the-one-time-inventory-into-exactsync) | New fetch-script draft, missing bindings, maxPages and session/Server resumption. |
 | [Postman setup and collections](postman/README.md) | Importable collections, environment template and run instructions. |
 | [Postman results](postman/results/PHASE2_STATUS.md) | Recorded outcomes and sanitized response excerpts. |
 | [Postman patches](postman/patches/README.md) | Individual patch files for customized collections, including historical test artifacts. |

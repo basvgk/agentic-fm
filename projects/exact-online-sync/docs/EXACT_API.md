@@ -90,6 +90,97 @@ Send `PaymentConditionSales` and `SalesVATCode` as JSON strings from the FileMak
 
 The Accounts schema reviewed on 29 November 2026 allows all three sales defaults on POST and PUT and marks them optional. This sync always sends them. `PaymentConditionSales` is the sales payment-condition string code, `GLAccountSales` is the default sales revenue offset account GUID, and `SalesVATCode` is the default sales VAT string code. The schema reference may require sign-in. [Exact Accounts reference](https://start.exactonline.nl/docs/HlpRestAPIResourcesDetails.aspx?name=CRMAccounts)
 
+### Reading Accounts in pages for initial sync
+
+Research checked on 10 December 2026 against Exact's resource pages and restrictions.
+IS-01 and the first IS-02 continuation passed on 10 December 2026 after the
+CRM/crm path guard repair, with the original 12-property projection and HTTP 200
+assertions. The user then reduced the inventory to seven fields. The updated
+[initial-sync collection](../postman/Exact.initial-sync.postman_collection.json)
+uses the smaller selection with explicit user acceptance instead of another
+Postman retest. Proceed to FileMaker; terminal pages and FileMaker execution
+remain open. [Recorded evidence](../postman/results/PHASE2_STATUS.md#initial-sync-research--10-december-2026)
+
+| Resource | Purpose and documented limit | Project decision |
+|---|---|---|
+| `/api/v1/2611356/crm/Accounts` | Regular account reads, up to 60 rows per page; existing POST/PUT route. | Keep for writes, fresh code availability checks and individual verification/recovery. |
+| `/api/v1/2611356/bulk/CRM/Accounts` | Read-only, up to 1,000 rows per page; `$select` mandatory and only supported filters allowed. | Useful for a specific filtered subset; not the preferred full inventory. |
+| `/api/v1/2611356/sync/CRM/Accounts` | Read-only, up to 1,000 rows per page; incremental reads by `Timestamp`. | Use for the initial inventory and, after separate verification, grouped readback of writes. |
+
+Exact recommends Sync where available and requires filtering on regular/bulk
+resources that have a Sync equivalent. Make requests sequentially.
+[Exact restrictions](https://support.exactonline.com/community/s/article/All-All-DNO-Content-rest-restrictions?language=en_GB)
+· [Bulk Accounts resource](https://start.exactonline.nl/docs/HlpRestAPIResourcesDetails.aspx?name=BulkCRMAccounts)
+· [Sync Accounts resource](https://start.exactonline.nl/docs/HlpRestAPIResourcesDetails.aspx?name=SyncCRMAccounts)
+
+**Initial inventory — reduced projection (IS-FIELDS-03)**
+
+```http
+GET https://start.exactonline.nl/api/v1/2611356/sync/CRM/Accounts?$filter=Timestamp%20gt%201&$select=Timestamp,ID,Code,Name,AddressLine1,Postcode,City
+Authorization: Bearer <access_token>
+Accept: application/json
+```
+
+Do not add `$top`, `$skip`, `$orderby`, an IsSales/Status filter or a customer-code
+filter. First use is `Timestamp gt 1`, as documented by Exact. Read all account
+types so that a supplier/prospect with the same code cannot be mistaken for an
+available code. The original first-page body contained all seven retained fields and the expected
+envelope. An additional Postman retest of the reduced projection was explicitly waived;
+complete pagination will be checked during the FileMaker fetch.
+
+| HTTP outcome / proposed JSON contract | Caller action |
+|---|---|
+| `200`, object `d`, array `d.results` | Validate each entry and process this page. An empty array is a valid empty page. The user reported the HTTP 200 assertions and envelope checks passed for the original selection. An empty page and the new selection remain unverified. |
+| Each entry | Require `ID` as GUID string, `Code`/`Name` as strings, `Timestamp` as a positive decimal Int64 value represented as digits or an exactly preserved JSON integer; require AddressLine1, Postcode and City as strings or explicit null. The five omitted financial/sales properties are not required or cached by this inventory. Empty/nullable values may belong to unrelated accounts; a matched customer must pass the stricter sync checks. Normalize only under the existing customer readback rules. |
+| `d.__next` non-empty string | It is the next-page URL. Follow it before declaring the scan complete. Accept the fixed HTTPS origin/division and either `/sync/CRM/Accounts` or the observed `/sync/crm/Accounts`; keep other path casing exact. Reject unexpected URL/query changes, repeated links and non-progress. Preserve the continuation query. Do not construct an offset or infer completion from fewer than 1,000 rows. |
+| No `d.__next` after a valid page | Finish the scan only after all previous pages have been committed locally. A null/empty continuation representation needs explicit test evidence before acceptance. |
+| Other envelope, missing properties, wrong types, `401`/`403`, `429`, transport failure or another non-`200` | Do not treat it as an empty result or as completion. Apply existing authentication/quota rules and stop/resume without advancing the committed cursor past unsaved rows. |
+
+Illustrative fixture with fictional customer values and the observed continuation
+spelling. The retained address properties may be explicit null. Full pagination
+is still gated:
+
+```json
+{"d":{"results":[{"Timestamp":"12345678901234567","ID":"11111111-2222-4333-8444-555555555555","Code":"             00123","Name":"Example Customer","AddressLine1":"","Postcode":"","City":""}],"__next":"https://start.exactonline.nl/api/v1/2611356/sync/crm/Accounts?$filter=Timestamp%20gt%201&$skiptoken=EXAMPLE_ONLY"}}
+```
+
+The initial download excludes PaymentConditionSales, GLAccountSales, SalesVATCode,
+IsSales and Status by user decision. This does not change the outgoing mapping.
+It is evidence only for identity and the five hashed customer values. A later
+write still needs its agreed verification of the full payload: use the individual
+GET, or separately test an expanded verification projection before relying on
+shared Sync readback. The seven-field collection cannot certify omitted values.
+
+**Incremental read / grouped verification — proposed request**
+
+For a customer-data delta, use the same method, path, headers and seven-field
+selection, changing only the filter to
+`Timestamp gt {committed-watermark}`. The watermark is a row version, **not** a
+date/time and not `exact_lastSync`. Preserve all digits. Follow every continuation
+and retain the highest successfully applied row version. A failed local commit
+must not leave the cursor ahead of the stored data. Identical replayed rows are
+safe to upsert by UUID; keep the latest version when an account changes while
+the scan runs. A scan is not a transactionally frozen snapshot.
+
+Sync Accounts does not return deletions. The one-time initial sync staging data is
+not a permanent replica: absence never overrides an existing UUID or authorizes
+POST without a fresh code lookup. A future reusable mirror requires a separately
+verified `/sync/Deleted` feed, handling `EntityType = 2` locally, its retention
+window and division-move resets. Exact documents two months of deletion history
+and resetting row versions after a division move; do not simply carry a cursor
+across a move. [Deleted resource](https://start.exactonline.nl/docs/HlpRestAPIResourcesDetails.aspx?name=SyncDeleted)
+
+Bulk/Sync reads do not provide a bulk write operation. Continue sending one
+POST/PUT per changed customer through the existing Accounts command. No `$batch`
+write route has been verified or is part of this design.
+
+For FileMaker continuation calls, keep `Exact.API.Request`'s fixed-origin contract:
+validate the absolute `__next` URL first, extract its allowed relative resource
+path and decode query components once into its `query` object. The wrapper then
+encodes each value once. Do not pass an absolute next URL as `path`, append it to
+the base URL, drop the skip token, or double-encode its percent escapes. Test
+continuation round-tripping before FileMaker use.
+
 ## Quota
 
 On division-scoped responses, capture quota headers case insensitively. `X-RateLimit-Limit` and `X-RateLimit-Minutely-Limit` give daily and minute capacity, typically 5,000 and 60 calls. The `Remaining` headers below report calls left for the app and division, including usage by other clients. The daily division limit excludes URLs without a division such as `current/Me`. Exact documents a separate hourly limit of 10 responses with HTTP status code `400`, `401`, `403` or `404` per API key, user, company and endpoint. Exceeding it can block the key for an hour. Apply required filters where Exact provides a Sync API. [Exact API limits](https://support.exactonline.com/community/s/article/All-All-DNO-Simulation-gen-apilimits?language=en_GB)
@@ -109,3 +200,5 @@ The 60-second minute fallback and operator pause for an unclassified `429` are F
 |---|---|
 | Production OAuth behavior | The user verified the HTTPS callback and FileMaker handoff. Verify the prefixed Exact state round-trip and denial behavior with the updated dispatcher. See the [interactive authorization flow](../filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#interactive-authorization). |
 | Remaining OAuth/quota gaps | Natural access-token expiry has not been separately observed; missing-client response bodies remain unrecorded. Invalid bearer, old refresh, random refresh, and early refresh statuses are recorded above. FileMaker recovery and quota stop/resume remain pending. |
+| Initial Sync Accounts inventory | IS-PAGING-02 IS-01/IS-02 passed with the original projection. IS-FIELDS-03 removes five properties by user request; its extra Postman retest was explicitly waived. Proceed to FileMaker; full inventory, terminal-page representation and delta behavior remain open. |
+| Grouped verification | Prove that a separately approved Accounts PUT/POST is returned by `Timestamp gt` readback with every required property. Until then retain individual GET verification; absence from a delta is never success. |

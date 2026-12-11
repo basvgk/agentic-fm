@@ -1,0 +1,358 @@
+// Insert Text [ Target: $README ; “ExactSync.FetchAccountsPURPOSE:	Read the one-time seven-field Exact customer inventory into ExactSync in bounded blocks.	No POST/PUT, customer changes, automatic deletions or table reset.Requires:	ExactSync field references are bound; select the existing API worker and set $isRequestBound=True.	IS-01/IS-02 passed; smaller selection accepted. Read worker honors its own returned quota pause.	One manual inventory process only; no concurrent Exact jobs. Run in Browse mode with no edits.Context:	Run from the dedicated ExactSync layout. Its found set is used for indexed UUID finds.	Call chain: caller > ExactSync.FetchAccounts > Exact.API.Request > OAuth worker.Parameters (JSON via Param.Make):			- maxPages (number, optional; default 1): maximum page GETs in this invocation, 1..40.			- state (object, optional): previous data.state; overrides the same-session checkpoint.	Example:			{\"maxPages\":5}Result (JSON via Response.Make):			- schemaVersion (number): 1.			- ok (boolean): false when a framework error occurred.			- data.outcome (\"more\" | \"complete\" | \"paused\" | \"failed\"): next caller action.			- data.pages (number): fully saved pages in this invocation.			- data.rowsProcessed (number): visited account rows, including replayed rows.			- data.cacheCount (number): total ExactSync records after committed writes.			- data.state (object/string): last fully saved page checkpoint, or empty before initialization.			- error (object): empty on success; stable framework error on failure.	Example:			{\"schemaVersion\":1,\"ok\":true,\"data\":{\"outcome\":\"complete\",\"pages\":1,			\"rowsProcessed\":1000,\"cacheCount\":1000,			\"state\":{\"inventoryComplete\":true,\"nextQuery\":{},\"watermark\":\"123\",			\"cacheCount\":1000,\"pauseUntilMs\":0,\"operatorPause\":false,\"seenTokens\":\"\"}},\"error\":{}}Errors:	CONFIGURATION_REQUIRED, INVALID_PARAMETER, WRONG_CONTEXT, STATE_INVALID, API.REQUEST_FAILED,	PAGE_INVALID, NEXT_INVALID, ROW_INVALID, FIND_FAILED, DUPLICATE_UUID, RECORD_WRITE_FAILED,	COMMIT_FAILED, CACHE_INVALID. The failing page remains uncheckpointed and can be replayed.Notes:	BLOCK GUIDE: first call maxPages=1, inspect records, then repeat maxPages=5 in the same Pro session.	Continue until outcome=complete. Each page contains at most 1000 accounts.	State is retained in $$EXACT.INITIAL.STATE only for this session, after each fully saved page.	For Server/new sessions pass saved data.state explicitly; caller must persist it if needed.	On lost state, pass a saved result checkpoint. Otherwise manually reset cache and state before writes.	Never discard staging while customer writes/pending verification are in progress.	On paused, honor the returned deadline/operator flag before resuming; save returned state on errors too.	No customer bodies in result/logs. The unbound API call blocks every request and field update.History:	BGK 2026-12-10 - Bound supplied ExactSync fields/TO; manual inventory with local quota pauses.	Static validation only; FileMaker/API execution pending.” ]
+
+Allow User Abort [ Off ]
+Set Error Capture [ On ]
+Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $r ; Value: Trace.Init ]
+Set Variable [ $data ; Value: "" ]
+Set Variable [ $context ; Value: "{}" ]
+Set Variable [ $safeParameter ; Value: "" ]
+Set Variable [ $safeChildResponseData ; Value: "" ]
+Set Variable [ $pages ; Value: 0 ]
+Set Variable [ $rowsProcessed ; Value: 0 ]
+Set Variable [ $isRecordOwned ; Value: False ]
+Set Variable [ $state ; Value: "" ]
+Set Variable [ $outcome ; Value: "failed" ]
+
+# ────────────────────────────────────────
+// # MARK: Bind and verify prerequisites
+# Fields/TO are bound from the supplied export. BINDING REQUIRED: select Exact.API.Request, then set $isRequestBound=True.
+Set Variable [ $isRequestBound ; Value: False ]
+Set Variable [ $targetTO ; Value: "ExactSync" ]
+Set Variable [ $select ; Value: "Timestamp,ID,Code,Name,AddressLine1,Postcode,City" ]
+Loop
+    If [ not $isRequestBound ]
+        Set Variable [ $r ; Value: Error.Safe ( "CONFIGURATION_REQUIRED" ; "Select the existing Exact.API.Request script, then set $isRequestBound to True." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ Get ( WindowMode ) ≠ 0 or Get ( RecordOpenState ) ≠ 0 or not Exact ( Get ( LayoutTableName ) ; $targetTO ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "WRONG_CONTEXT" ; "Run from the bound ExactSync utility layout in Browse mode with no uncommitted edits." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    
+    # ────────────────────────────────────────
+    // # MARK: Read input and resume state
+    # The checkpoint advances after a complete page only. No additional schema fields are required by this worker.
+    Set Variable [ $payload ; Value: If ( IsEmpty ( Param.Payload ) ; "{}" ; Param.Payload ) ]
+    Set Variable [ $maxPages ; Value: If ( IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "maxPages" ) ) ; 1 ; JSONGetElement ( $payload ; "maxPages" ) ) ]
+    Set Variable [ $safeParameter ; Value: JSONSetElement ( "{}" ; "maxPages" ; GetAsNumber ( $maxPages ) ; JSONNumber ) ]
+    If [ JSONGetElementType ( $payload ; "" ) ≠ JSONObject or not ( $maxPages ≥ 1 and $maxPages ≤ 40 and Int ( $maxPages ) = $maxPages ) or ( not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "maxPages" ) ) and JSONGetElementType ( $payload ; "maxPages" ) ≠ JSONNumber ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "Use an object with optional integer maxPages 1..40 and optional object state." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $hasState ; Value: not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "state" ) ) ]
+    If [ $hasState and JSONGetElementType ( $payload ; "state" ) ≠ JSONObject ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "state must be an object." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $state ; Value: If ( $hasState ; JSONGetElement ( $payload ; "state" ) ; $$EXACT.INITIAL.STATE ) ]
+    If [ IsEmpty ( $state ) ]
+        If [ Get ( TotalRecordCount ) > 0 ]
+            Set Variable [ $r ; Value: Error.Safe ( "STATE_INVALID" ; "Nonempty cache without a checkpoint. Pass a saved checkpoint; a fresh inventory requires an empty table." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $state ; Value: JSONSetElement ( "{}" ; [ "inventoryComplete" ; False ; JSONBoolean ] ; [ "nextQuery" ; JSONSetElement ( "{}" ; [ "['$filter']" ; "Timestamp gt 1" ; JSONString ] ; [ "['$select']" ; $select ; JSONString ] ) ; JSONObject ] ; [ "watermark" ; "1" ; JSONString ] ; [ "cacheCount" ; Get ( TotalRecordCount ) ; JSONNumber ] ; [ "pauseUntilMs" ; 0 ; JSONNumber ] ; [ "operatorPause" ; False ; JSONBoolean ] ; [ "seenTokens" ; "" ; JSONString ] ) ]
+    End If
+    If [ JSONGetElementType ( $state ; "" ) ≠ JSONObject or JSONGetElementType ( $state ; "inventoryComplete" ) ≠ JSONBoolean or JSONGetElementType ( $state ; "watermark" ) ≠ JSONString or JSONGetElementType ( $state ; "cacheCount" ) ≠ JSONNumber or JSONGetElement ( $state ; "cacheCount" ) > Get ( TotalRecordCount ) or JSONGetElementType ( $state ; "pauseUntilMs" ) ≠ JSONNumber or JSONGetElementType ( $state ; "operatorPause" ) ≠ JSONBoolean or JSONGetElementType ( $state ; "seenTokens" ) ≠ JSONString ]
+        Set Variable [ $r ; Value: Error.Safe ( "STATE_INVALID" ; "Invalid checkpoint or missing retained cache rows." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $watermark ; Value: JSONGetElement ( $state ; "watermark" ) ]
+    If [ not ( not IsEmpty ( $watermark ) and Exact ( Filter ( $watermark ; "0123456789" ) ; $watermark ) ) or Left ( $watermark ; 1 ) = "0" ]
+        Set Variable [ $r ; Value: Error.Safe ( "STATE_INVALID" ; "Watermark must contain positive decimal digits without leading zeroes." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $$EXACT.INITIAL.STATE ; Value: $state ]
+    Set Variable [ $outcome ; Value: If ( JSONGetElement ( $state ; "inventoryComplete" ) ; "complete" ; "more" ) ]
+    Exit Loop If [ JSONGetElement ( $state ; "inventoryComplete" ) ]
+    If [ JSONGetElement ( $state ; "operatorPause" ) or JSONGetElement ( $state ; "pauseUntilMs" ) > Get ( CurrentTimeUTCMilliseconds ) ]
+        Set Variable [ $outcome ; Value: "paused" ]
+        Exit Loop If [ True ]
+    End If
+    
+    # ────────────────────────────────────────
+    // # MARK: Read pages
+    # Each request uses the existing API worker. Never send absolute continuation URLs to that worker.
+    Loop
+        Exit Loop If [ $pages ≥ $maxPages or $outcome = "complete" or $outcome = "paused" ]
+        Set Variable [ $query ; Value: JSONGetElement ( $state ; "nextQuery" ) ]
+        Set Variable [ $queryKeys ; Value: JSONListKeys ( $query ; "" ) ]
+        If [ JSONGetElementType ( $query ; "['$skiptoken']" ) = JSONString and not IsEmpty ( FilterValues ( JSONGetElement ( $state ; "seenTokens" ) ; JSONGetElement ( $query ; "['$skiptoken']" ) ) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "NEXT_INVALID" ; "A previously committed page token was repeated." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ JSONGetElementType ( $query ; "" ) ≠ JSONObject or JSONGetElementType ( $query ; "['$filter']" ) ≠ JSONString or not Exact ( JSONGetElement ( $query ; "['$filter']" ) ; "Timestamp gt 1" ) or JSONGetElementType ( $query ; "['$select']" ) ≠ JSONString or not Exact ( JSONGetElement ( $query ; "['$select']" ) ; $select ) or ValueCount ( $queryKeys ) > 3 or ( ValueCount ( $queryKeys ) = 3 and ( JSONGetElementType ( $query ; "['$skiptoken']" ) ≠ JSONString or IsEmpty ( JSONGetElement ( $query ; "['$skiptoken']" ) ) ) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "STATE_INVALID" ; "Unverified continuation query; expected the fixed filter/select and optional skiptoken." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $request ; Value: JSONSetElement ( "{}" ; [ "method" ; "GET" ; JSONString ] ; [ "path" ; "/api/v1/2611356/sync/CRM/Accounts" ; JSONString ] ; [ "query" ; $query ; JSONObject ] ) ]
+        # BINDING REQUIRED: select the existing Exact.API.Request script.
+        Perform Script [ Parameter: Param.Make ( $request ) ]
+        Set Variable [ $r ; Value: Response.Capture ]
+        Set Variable [ $http ; Value: Response.GetData ]
+        Set Variable [ $safeChildResponseData ; Value: If ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONSetElement ( "{}" ; "httpStatus" ; JSONGetElement ( $http ; "httpStatus" ) ; JSONNumber ) ; "" ) ]
+        If [ not Response.IsOK ]
+            If [ Exact ( Response.GetErrorCode ; "QUOTA_EXHAUSTED" ) ]
+                Set Variable [ $state ; Value: JSONSetElement ( $state ; "operatorPause" ; True ; JSONBoolean ) ]
+                Set Variable [ $$EXACT.INITIAL.STATE ; Value: $state ]
+            End If
+            Set Variable [ $context ; Value: JSONSetElement ( "{}" ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "The request worker failed; retain the last checkpoint and honor its quota/authentication result." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $body ; Value: JSONGetElement ( $http ; "body" ) ]
+        Set Variable [ $pageObservedAt ; Value: Get ( CurrentHostTimestamp ) ]
+        If [ JSONGetElement ( $http ; "httpStatus" ) ≠ 200 or JSONGetElementType ( $http ; "transportError" ) ≠ JSONString or not IsEmpty ( JSONGetElement ( $http ; "transportError" ) ) or JSONGetElementType ( $body ; "d" ) ≠ JSONObject or JSONGetElementType ( $body ; "d.results" ) ≠ JSONArray or not IsEmpty ( FilterValues ( JSONListKeys ( $body ; "" ) ; "__next" ) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "PAGE_INVALID" ; "Expected HTTP 200 without transport error and the Postman-verified d.results envelope." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $rowCount ; Value: ValueCount ( JSONListKeys ( $body ; "d.results" ) ) ]
+        If [ $rowCount > 1000 ]
+            Set Variable [ $r ; Value: Error.Safe ( "PAGE_INVALID" ; "Page exceeded the documented 1000-row limit." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        
+        # ────────────────────────────────────────
+        // # MARK: Validate next page
+        # Accept the fixed HTTPS resource with CRM or the observed crm spelling only. Decode query once; API.Request encodes once.
+        Set Variable [ $hasNext ; Value: not IsEmpty ( FilterValues ( JSONListKeys ( $body ; "d" ) ; "__next" ) ) ]
+        Set Variable [ $nextQuery ; Value: "{}" ]
+        If [ $hasNext ]
+            Set Variable [ $nextURL ; Value: JSONGetElement ( $body ; "d.__next" ) ]
+            Set Variable [ $prefix ; Value: "https://start.exactonline.nl/api/v1/2611356/sync/CRM/Accounts?" ]
+            If [ JSONGetElementType ( $body ; "d.__next" ) ≠ JSONString or not ( Exact ( Left ( $nextURL ; Length ( $prefix ) ) ; $prefix ) or Exact ( Left ( $nextURL ; Length ( $prefix ) ) ; Substitute ( $prefix ; "/sync/CRM/" ; "/sync/crm/" ) ) ) or PatternCount ( $nextURL ; "#" ) or PatternCount ( $nextURL ; Char ( 13 ) ) or PatternCount ( $nextURL ; Char ( 10 ) ) or Length ( $nextURL ) > 6000 or $rowCount = 0 ]
+                Set Variable [ $r ; Value: Error.Safe ( "NEXT_INVALID" ; "Unexpected continuation destination, empty page or unsupported continuation representation." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+            Set Variable [ $pairs ; Value: Substitute ( Middle ( $nextURL ; Length ( $prefix ) + 1 ; Length ( $nextURL ) ) ; "&" ; ¶ ) ]
+            Set Variable [ $pairNo ; Value: 1 ]
+            Loop
+                Exit Loop If [ $pairNo > ValueCount ( $pairs ) ]
+                Set Variable [ $pair ; Value: GetValue ( $pairs ; $pairNo ) ]
+                Set Variable [ $eq ; Value: Position ( $pair ; "=" ; 1 ; 1 ) ]
+                If [ $eq < 2 ]
+                    Set Variable [ $r ; Value: Error.Safe ( "NEXT_INVALID" ; "Malformed continuation query pair." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $components ; Value: JSONSetElement ( "[]" ; [ "[0]" ; Left ( $pair ; $eq - 1 ) ; JSONString ] ; [ "[1]" ; Middle ( $pair ; $eq + 1 ; Length ( $pair ) ) ; JSONString ] ) ]
+                Set Variable [ $decoded ; Value: While ( [ ~j = 0 ; ~out = "[]" ] ; ~j < 2 ; [
+	~raw = JSONGetElement ( $components ; "[" & ~j & "]" ) ;
+	~hex = While ( [ ~i = 1 ; ~h = "" ; ~valid = True ; ~digits = "0123456789ABCDEF" ] ;
+		~i ≤ Length ( ~raw ) and ~valid ; [
+			~c = Middle ( ~raw ; ~i ; 1 ) ;
+			~escaped = Exact ( ~c ; "%" ) ;
+			~pair = Upper ( Middle ( ~raw ; ~i + 1 ; 2 ) ) ;
+			~n = Code ( ~c ) ;
+			~valid = If ( ~escaped ; Length ( ~pair ) = 2 and not Exact ( ~pair ; "00" ) and Exact ( Filter ( ~pair ; ~digits ) ; ~pair ) ; ~n ≥ 32 and ~n ≤ 126 ) ;
+			~h = ~h & Case ( ~escaped ; ~pair ; Exact ( ~c ; "+" ) ; "20" ; Middle ( ~digits ; Int ( ~n / 16 ) + 1 ; 1 ) & Middle ( ~digits ; Mod ( ~n ; 16 ) + 1 ; 1 ) ) ;
+			~i = ~i + If ( ~escaped ; 3 ; 1 )
+		] ; If ( ~valid ; ~h ; "?" ) ) ;
+	~out = JSONSetElement ( ~out ; "[" & ~j & "]" ; If ( Exact ( ~hex ; "?" ) ; "?" ; If ( IsEmpty ( ~hex ) ; "" ; TextDecode ( HexDecode ( ~hex ) ; "utf-8" ) ) ) ; JSONString ) ;
+	~j = ~j + 1
+] ; ~out ) ]
+                Set Variable [ $key ; Value: JSONGetElement ( $decoded ; "[0]" ) ]
+                Set Variable [ $value ; Value: JSONGetElement ( $decoded ; "[1]" ) ]
+                If [ not ( Exact ( $key ; "$filter" ) or Exact ( $key ; "$select" ) or Exact ( $key ; "$skiptoken" ) ) or not IsEmpty ( FilterValues ( JSONListKeys ( $nextQuery ; "" ) ; $key ) ) or Exact ( $value ; "?" ) or PatternCount ( $value ; Char ( 13 ) ) or PatternCount ( $value ; Char ( 10 ) ) ]
+                    Set Variable [ $r ; Value: Error.Safe ( "NEXT_INVALID" ; "Unsupported, duplicate or invalid continuation component." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $nextQuery ; Value: JSONSetElement ( $nextQuery ; "['" & $key & "']" ; $value ; JSONString ) ]
+                Set Variable [ $pairNo ; Value: $pairNo + 1 ]
+            End Loop
+            Exit Loop If [ not IsEmpty ( Error.Get ) ]
+            If [ IsEmpty ( FilterValues ( JSONListKeys ( $nextQuery ; "" ) ; "$select" ) ) ]
+                Set Variable [ $nextQuery ; Value: JSONSetElement ( $nextQuery ; "['$select']" ; $select ; JSONString ) ]
+            End If
+            If [ not Exact ( JSONGetElement ( $nextQuery ; "['$filter']" ) ; "Timestamp gt 1" ) or not Exact ( JSONGetElement ( $nextQuery ; "['$select']" ) ; $select ) or JSONGetElementType ( $nextQuery ; "['$skiptoken']" ) ≠ JSONString or IsEmpty ( JSONGetElement ( $nextQuery ; "['$skiptoken']" ) ) or Exact ( JSONGetElement ( $nextQuery ; "['$skiptoken']" ) ; JSONGetElement ( $query ; "['$skiptoken']" ) ) ]
+                Set Variable [ $r ; Value: Error.Safe ( "NEXT_INVALID" ; "Continuation must retain the filter/projection and advance its skiptoken." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+        End If
+        
+        # ────────────────────────────────────────
+        // # MARK: Save account rows
+        # UUID is the only upsert key. Every row commits before the page checkpoint; interrupted pages replay safely.
+        Set Variable [ $pageMax ; Value: $watermark ]
+        Set Variable [ $rowNo ; Value: 0 ]
+        Loop
+            Exit Loop If [ $rowNo ≥ $rowCount ]
+            Set Variable [ $account ; Value: JSONGetElement ( $body ; "d.results[" & $rowNo & "]" ) ]
+            Set Variable [ $uuid ; Value: Lower ( JSONGetElement ( $account ; "ID" ) ) ]
+            Set Variable [ $version ; Value: GetAsText ( JSONGetElement ( $account ; "Timestamp" ) ) ]
+            Set Variable [ $versionType ; Value: JSONGetElementType ( $account ; "Timestamp" ) ]
+            Set Variable [ $validNullable ; Value: While ( [ ~keys = "AddressLine1¶Postcode¶City" ; ~i = 1 ; ~valid = True ] ; ~i ≤ ValueCount ( ~keys ) and ~valid ; [ ~type = JSONGetElementType ( $account ; GetValue ( ~keys ; ~i ) ) ; ~valid = ~type = JSONString or ~type = JSONNull ; ~i = ~i + 1 ] ; ~valid ) ]
+            If [ JSONGetElementType ( $account ; "" ) ≠ JSONObject or JSONGetElementType ( $account ; "ID" ) ≠ JSONString or Length ( $uuid ) ≠ 36 or not Exact ( Filter ( Substitute ( $uuid ; "-" ; "" ) ; "0123456789abcdef" ) ; Substitute ( $uuid ; "-" ; "" ) ) or Length ( Substitute ( $uuid ; "-" ; "" ) ) ≠ 32 or Middle ( $uuid ; 9 ; 1 ) ≠ "-" or Middle ( $uuid ; 14 ; 1 ) ≠ "-" or Middle ( $uuid ; 19 ; 1 ) ≠ "-" or Middle ( $uuid ; 24 ; 1 ) ≠ "-" or JSONGetElementType ( $account ; "Code" ) ≠ JSONString or JSONGetElementType ( $account ; "Name" ) ≠ JSONString or not $validNullable or not ( not IsEmpty ( $version ) and Exact ( Filter ( $version ; "0123456789" ) ; $version ) ) or Left ( $version ; 1 ) = "0" or Exact ( $version ; "1" ) or not ( $versionType = JSONString or ( $versionType = JSONNumber and Length ( $version ) ≤ 15 ) ) ]
+                Set Variable [ $context ; Value: JSONSetElement ( "{}" ; [ "pageInRun" ; $pages + 1 ; JSONNumber ] ; [ "rowIndex" ; $rowNo ; JSONNumber ] ) ]
+                Set Variable [ $r ; Value: Error.Safe ( "ROW_INVALID" ; "Invalid selected account data or Timestamp precision cannot be guaranteed." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+            Set Variable [ $account ; Value: JSONSetElement ( "{}" ;
+	[ "Timestamp" ; $version ; JSONString ] ;
+	[ "ID" ; JSONGetElement ( $account ; "ID" ) ; JSONGetElementType ( $account ; "ID" ) ] ;
+	[ "Code" ; JSONGetElement ( $account ; "Code" ) ; JSONGetElementType ( $account ; "Code" ) ] ;
+	[ "Name" ; JSONGetElement ( $account ; "Name" ) ; JSONGetElementType ( $account ; "Name" ) ] ;
+	[ "AddressLine1" ; JSONGetElement ( $account ; "AddressLine1" ) ; JSONGetElementType ( $account ; "AddressLine1" ) ] ;
+	[ "Postcode" ; JSONGetElement ( $account ; "Postcode" ) ; JSONGetElementType ( $account ; "Postcode" ) ] ;
+	[ "City" ; JSONGetElement ( $account ; "City" ) ; JSONGetElementType ( $account ; "City" ) ]
+) ]
+            Set Variable [ $accountCode ; Value: While ( [ ~code = JSONGetElement ( $account ; "Code" ) ] ; Exact ( Left ( ~code ; 1 ) ; " " ) ; [ ~code = Middle ( ~code ; 2 ; Length ( ~code ) ) ] ; ~code ) ]
+            Enter Find Mode [ Pause: Off ]
+            If [ FMError.Set ]
+                Set Variable [ $r ; Value: Error.Safe ( "FIND_FAILED" ; "Could not enter Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+            Set Field [ ExactSync::accountUUID ; "==" & $uuid ]
+            If [ FMError.Set ]
+                Set Variable [ $r ; Value: Error.Safe ( "FIND_FAILED" ; "Could not set the UUID find criterion." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+            Perform Find
+            If [ FMError.Set ]
+                If [ FMError.GetCode ≠ 401 ]
+                    Set Variable [ $r ; Value: Error.Safe ( "FIND_FAILED" ; "UUID lookup failed." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $r ; Value: FMError.Clear ]
+            End If
+            If [ Get ( FoundCount ) > 1 ]
+                Set Variable [ $r ; Value: Error.Safe ( "DUPLICATE_UUID" ; "Duplicate ExactSync UUID; stop and repair the staging key." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+            Set Variable [ $shouldWriteRow ; Value: True ]
+            If [ Get ( FoundCount ) = 0 ]
+                New Record/Request
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "Could not create an ExactSync row." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $isRecordOwned ; Value: True ]
+            Else
+                Set Variable [ $existingAccount ; Value: ExactSync::accountJSON ]
+                Set Variable [ $existingVersion ; Value: GetAsText ( JSONGetElement ( $existingAccount ; "Timestamp" ) ) ]
+                If [ not ( not IsEmpty ( $existingVersion ) and Exact ( Filter ( $existingVersion ; "0123456789" ) ; $existingVersion ) ) ]
+                    Set Variable [ $r ; Value: Error.Safe ( "CACHE_INVALID" ; "Existing staging row has no valid Timestamp; bind its read or repair the row." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $shouldWriteRow ; Value: Let ( [
+	~a = GetAsText ( $version ) ; ~b = GetAsText ( $existingVersion ) ;
+	~i = While ( [ ~n = 1 ] ;
+		~n ≤ Min ( Length ( ~a ) ; Length ( ~b ) )
+		and Exact ( Middle ( ~a ; ~n ; 1 ) ; Middle ( ~b ; ~n ; 1 ) ) ;
+		[ ~n = ~n + 1 ] ; ~n )
+] ;
+	Case (
+		Length ( ~a ) > Length ( ~b ) ; True ;
+		Length ( ~a ) < Length ( ~b ) ; False ;
+		Code ( Middle ( ~a ; ~i ; 1 ) ) > Code ( Middle ( ~b ; ~i ; 1 ) )
+	)
+) ]
+                If [ $shouldWriteRow ]
+                    Open Record/Request
+                    If [ FMError.Set ]
+                        Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "ExactSync row could not be locked." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                        Exit Loop If [ True ]
+                    End If
+                    Set Variable [ $isRecordOwned ; Value: True ]
+                End If
+            End If
+            If [ $shouldWriteRow ]
+                Set Field [ ExactSync::accountUUID ; $uuid ]
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Field [ ExactSync::accountCode ; $accountCode ]
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Field [ ExactSync::accountJSON ; $account ]
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Field [ ExactSync::observedAt ; $pageObservedAt ]
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Commit Records/Requests [ With dialog: Off ]
+                If [ FMError.Set ]
+                    Set Variable [ $r ; Value: Error.Safe ( "COMMIT_FAILED" ; "Could not commit the ExactSync row; retain the previous page checkpoint." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                    Exit Loop If [ True ]
+                End If
+                Set Variable [ $isRecordOwned ; Value: False ]
+            End If
+            Set Variable [ $isPageMax ; Value: Let ( [
+	~a = GetAsText ( $version ) ; ~b = GetAsText ( $pageMax ) ;
+	~i = While ( [ ~n = 1 ] ;
+		~n ≤ Min ( Length ( ~a ) ; Length ( ~b ) )
+		and Exact ( Middle ( ~a ; ~n ; 1 ) ; Middle ( ~b ; ~n ; 1 ) ) ;
+		[ ~n = ~n + 1 ] ; ~n )
+] ;
+	Case (
+		Length ( ~a ) > Length ( ~b ) ; True ;
+		Length ( ~a ) < Length ( ~b ) ; False ;
+		Code ( Middle ( ~a ; ~i ; 1 ) ) > Code ( Middle ( ~b ; ~i ; 1 ) )
+	)
+) ]
+            If [ $isPageMax ]
+                Set Variable [ $pageMax ; Value: $version ]
+            End If
+            Set Variable [ $rowNo ; Value: $rowNo + 1 ]
+            Set Variable [ $rowsProcessed ; Value: $rowsProcessed + 1 ]
+        End Loop
+        Exit Loop If [ not IsEmpty ( Error.Get ) ]
+        
+        # ────────────────────────────────────────
+        // # MARK: Checkpoint this saved page
+        # Only now may the next query and maximum row version advance. Persist returned state outside this session if needed.
+        Set Variable [ $pauseUntilMs ; Value: 0 ]
+        Set Variable [ $requiresOperator ; Value: False ]
+        Set Variable [ $dailyZero ; Value: Exact ( JSONGetElement ( $http ; "headers.rateLimitRemaining" ) ; "0" ) ]
+        Set Variable [ $minuteZero ; Value: Exact ( JSONGetElement ( $http ; "headers.rateLimitMinutelyRemaining" ) ; "0" ) ]
+        If [ $dailyZero ]
+            Set Variable [ $resetText ; Value: JSONGetElement ( $http ; "headers.rateLimitReset" ) ]
+            If [ not IsEmpty ( $resetText ) and Exact ( Filter ( $resetText ; "0123456789" ) ; $resetText ) and GetAsNumber ( $resetText ) > Get ( CurrentTimeUTCMilliseconds ) ]
+                Set Variable [ $pauseUntilMs ; Value: GetAsNumber ( $resetText ) ]
+            Else
+                Set Variable [ $requiresOperator ; Value: True ]
+            End If
+        End If
+        If [ $minuteZero ]
+            Set Variable [ $resetText ; Value: JSONGetElement ( $http ; "headers.rateLimitMinutelyReset" ) ]
+            Set Variable [ $pauseUntilMs ; Value: Max ( $pauseUntilMs ; If ( not IsEmpty ( $resetText ) and Exact ( Filter ( $resetText ; "0123456789" ) ; $resetText ) and GetAsNumber ( $resetText ) > Get ( CurrentTimeUTCMilliseconds ) ; GetAsNumber ( $resetText ) ; Get ( CurrentTimeUTCMilliseconds ) + 60000 ) ) ]
+        End If
+        Set Variable [ $state ; Value: JSONSetElement ( "{}" ; [ "inventoryComplete" ; not $hasNext ; JSONBoolean ] ; [ "nextQuery" ; $nextQuery ; JSONObject ] ; [ "watermark" ; $pageMax ; JSONString ] ; [ "cacheCount" ; Get ( TotalRecordCount ) ; JSONNumber ] ; [ "pauseUntilMs" ; $pauseUntilMs ; JSONNumber ] ; [ "operatorPause" ; $requiresOperator ; JSONBoolean ] ; [ "seenTokens" ; List ( JSONGetElement ( $state ; "seenTokens" ) ; If ( JSONGetElementType ( $query ; "['$skiptoken']" ) = JSONString ; JSONGetElement ( $query ; "['$skiptoken']" ) ; "" ) ) ; JSONString ] ) ]
+        Set Variable [ $$EXACT.INITIAL.STATE ; Value: $state ]
+        Set Variable [ $watermark ; Value: $pageMax ]
+        Set Variable [ $pages ; Value: $pages + 1 ]
+        Set Variable [ $outcome ; Value: Case ( not $hasNext ; "complete" ; $dailyZero or $minuteZero ; "paused" ; "more" ) ]
+    End Loop
+    Exit Loop If [ True ]
+End Loop
+
+# ────────────────────────────────────────
+// # MARK: Cleanup, summary and one error log
+# Revert only a row opened by this worker. Returned state excludes the uncheckpointed page even after partial row commits.
+If [ $isRecordOwned ]
+    Revert Record/Request [ With dialog: Off ]
+    If [ FMError.Set ]
+        # Keep the original framework error. A failed cleanup requires operator review; do not advance the checkpoint.
+    End If
+End If
+If [ Get ( WindowMode ) = 1 ]
+    Enter Browse Mode [ Pause: Off ]
+    If [ FMError.Set ]
+        # Preserve the original error; mode cleanup did not succeed.
+    End If
+End If
+If [ not IsEmpty ( Error.Get ) ]
+    Set Variable [ $outcome ; Value: "failed" ]
+End If
+Set Variable [ $data ; Value: JSONSetElement ( "{}" ; [ "outcome" ; $outcome ; JSONString ] ; [ "pages" ; $pages ; JSONNumber ] ; [ "rowsProcessed" ; $rowsProcessed ; JSONNumber ] ; [ "cacheCount" ; If ( not IsEmpty ( $targetTO ) and Exact ( Get ( LayoutTableName ) ; $targetTO ) ; Get ( TotalRecordCount ) ; 0 ) ; JSONNumber ] ; [ "state" ; $state ; If ( IsEmpty ( $state ) ; JSONString ; JSONObject ) ] ) ]
+If [ not IsEmpty ( Error.Get ) ]
+    Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
+End If
+# SECURITY: result has counters and a paging checkpoint only; no customer bodies. Parent must omit opaque cursor values from error logs.
+Exit Script [ Text Result: Response.Make ( $data ) ]

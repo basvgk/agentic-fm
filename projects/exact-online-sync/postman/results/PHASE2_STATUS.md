@@ -1,5 +1,60 @@
 # Phase 2 Postman status
 
+## Initial-sync research — 10 December 2026
+
+The user supplied the first live IS-01 response on 10 December 2026. Its validator
+failed with **Unexpected continuation destination**. The private response was
+inspected locally; only non-customer structural observations are recorded here.
+The earlier Phase 2 passes do not verify full inventory/delta behavior.
+[API contract and remaining gaps](../../docs/EXACT_API.md#reading-accounts-in-pages-for-initial-sync)
+
+| Case | Expected | Observed / result |
+|---|---|---|
+| IS-01 first page | Selected account fields and a valid continuation. | User-reported failure: Unexpected continuation destination. Supplied body contains 1,000 objects at d.results, all selected properties and Timestamp as JSON strings. d.__next uses lowercase `/sync/crm/Accounts`, the same host/division, the original filter/selection and a decimal skiptoken with L suffix. HTTP status and raw request/response headers were not separately supplied. |
+| IS-01 repair / first IS-02 | Accept observed casing and follow the first continuation. | Pass, user-reported 10 December 2026: IS-01 passed; IS-02 passed. This includes the HTTP 200 assertions and one followed continuation with the original 12-property selection. It does not establish completion of all pages or delta/write visibility. |
+| Reduced selection — IS-FIELDS-03 | Read only Timestamp, ID, Code, Name, AddressLine1, Postcode and City. | New user-requested projection after IS-PAGING-02 passed. Collection, patches and FileMaker draft updated; local regression checks passed for seven-field rows, optional nulls, continuation and old-selection migration. Additional reduced-projection Postman retest explicitly waived by the user; proceed to FileMaker. This is acceptance, not a new live test result. |
+| Remaining inventory / terminal page | Complete all pages and observe terminal continuation behavior. | Pending after repair confirmation |
+| IS-03 / IS-04 | Delta from the completed inventory watermark, including empty and paginated outcomes. | Pending Postman run |
+| Approved fixture change visibility | Own write visible in delta with correct UUID, newer version and all mapped values; consistent with individual GET. | Pending separate write approval and Postman run |
+
+Processing log — IS-PAGING-02 (closed, user reports both requests passed): the original exact-case path guard was too strict.
+The supplied page contains all required properties; 32 rows have explicit null
+for each of the three address properties and three financial properties. These
+nulls already satisfy the inventory parser; they do not justify weakening matched
+customer/configuration validation. Both the Postman pre-request and continuation
+guard now allow only the known CRM/crm path spellings; query checks are retained.
+The FileMaker draft has the same correction. Local tests also rejected a changed
+host, division, resource, path suffix and unknown resource casing. Full pagination,
+delta visibility and FileMaker execution remain open.
+
+Closed by user acceptance — IS-FIELDS-03: per the user's follow-up, omit PaymentConditionSales,
+GLAccountSales, SalesVATCode, IsSales and Status from the inventory. This changes
+the projection, not the outgoing Accounts mapping. Initial hash matching now
+establishes only customer-data equality; it cannot detect or certify the omitted
+settings. Do not mix the old continuation's selection with the new one. The new
+pre-request patch switches account_select and starts a fresh IS-01 when an old
+collection is migrated; IS-02 is blocked until that switch has happened.
+Local processing: seven-field fixtures (with all five omitted properties absent),
+nullable addresses, lowercase continuation and migration from the old collection
+selection passed. A locally projected copy of the supplied 1,000-row response
+also passed; this was not a new live API response. FMLint reports zero errors.
+The user explicitly declined an additional reduced-projection Postman test.
+Proceed to FileMaker using the passed IS-01/IS-02 endpoint/pagination evidence
+and local reduced-projection checks; do not request that Postman retest again.
+Earlier 12-property test evidence above is preserved. Full inventory completion
+can now be observed in FileMaker; grouped delta verification remains separate.
+
+Active cycle — FM-FETCH-01: field export received and TO ExactSync confirmed.
+The four fields are bound as 7/8/9/10; the __id auto-enter is preserved. The user
+explicitly states this project does not use Push Context. Only the installed
+Exact.API.Request target must be selected manually, then $isRequestBound enabled.
+Run the default one-page block from an ExactSync layout. No FileMaker fetch run
+is claimed. The manual fetch has its own checkpoint quota pause and does not
+require the future shared quota registry; concurrent Exact jobs are outside this
+one-operator test.
+
+## Existing Phase 2 results
+
 Results through 1 December 2026, from user-reported Postman runs. Requests 01–07 passed on 29 November. Optional address-field clearing and successful refresh were reported on 30 November. The final payload checks closed on 1 December with the accepted VAT-padding differences below.
 
 | Request | Status | Finding / next action |

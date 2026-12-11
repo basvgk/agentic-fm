@@ -1,0 +1,15 @@
+// Result: Number. Same-table fields only; stored calculation is permitted.
+// Evaluate from the supplied T09b5_Subopdrachten_Opdrachten_KLANTEN context.
+// Globals, eligibility and blocking status are intentionally separate.
+IsEmpty ( exact_UUID )
+or IsEmpty ( exact_hash )
+or not Exact (
+	exact_hash ;
+	ExactAccountHash (
+		exact_klantnr ;
+		exact_Naam ;
+		exact_Straat ;
+		exact_Postcode ;
+		exact_Plaats
+	)
+)

@@ -138,6 +138,74 @@ Every API behavior below is gated on its Postman test. Use a designated test cus
 | SYNC-15 | Unmapped CRM field changes | Change a field outside `mapping/accounts.csv`. | No Exact write is triggered by that field alone. | Pending FileMaker run |
 | SYNC-16 | HTTP/transport failure | Use a Postman-observed failure case or safe local simulation. | No successful sync marker/fingerprint; concise issue remains; no blind POST retry. | Pending FileMaker run |
 
+## `ExactAccountHash` and `tag_exact_outOfSync`
+
+Install the CF before replacing the tag calculation, as described in the
+[hash contract](../README.md#hash-and-change-detection). These local calculation
+checks need no Exact writes. Test in a copy with fictional customer values.
+
+| ID | Setup and action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| HASH-01 | Evaluate `ExactAccountHash ( "00123" ; "Café Test" ; "" ; "1234 AB" ; "Teststad" )` twice in Pro and once on Server. | Identical lowercase 64-character hexadecimal text in all evaluations. | Pending FileMaker run |
+| HASH-02 | Compare HASH-01 with code `"123"`, name `"café Test"`, a trailing space in Name and a change to each address field, one change at a time. | Each change produces a different hash. Significant zeroes, case and whitespace survive. | Pending FileMaker run |
+| HASH-03 | Compare address/postcode pairs `"ab"`/`"c"` and `"a"`/`"bc"`; also compare an empty street with an empty postcode and test quotes, returns and non-ASCII text. | Boundaries and empty positions remain distinct; repeated identical input stays identical. | Pending FileMaker run |
+| HASH-04 | Populate the five CRM values from HASH-01, set a fictional nonempty exact_UUID and set exact_hash to HASH-01's result. Change one source field, then restore it. Clear UUID and hash separately. | Tag is 0 initially, 1 after change, 0 after restore; 1 whenever UUID or hash is missing. | Pending FileMaker run |
+| HASH-05 | With HASH-04 synchronized, change each financial global, exact_lastSync, an unrelated field and eligibility separately. | Hash and tag remain unchanged. Eligibility still independently blocks sync. A deliberate financial-default resync bypasses the unchanged-hash skip and verifies all settings. | Pending FileMaker run |
+| HASH-06 | Feed account-hash.calc the canonical five-string snapshot, then a normalized simulated GET of the same values. Repeat with an optional property absent and with a numeric Code. | Same hash for valid equivalent objects. Absent property or wrong type returns empty and blocks verification. Explicit optional GET null is normalized to empty before hashing; missing is never normalized to empty. | Pending FileMaker run |
+| HASH-07 | Change the live CRM Name after freezing the snapshot. Verify the original snapshot against equivalent simulated GET data and save the original verified hash. | Tag remains 1 for the newer CRM data; no hash of the newly edited values is marked verified. | Pending FileMaker run |
+| HASH-08 | In a test copy, confirm same-table/storable dependencies and enable tag storage. Change each of its five source values and exact_hash/UUID. | Stored tag updates without a manual refresh or global dependency. If any source prevents storage, use an unstored tag and document its find cost. | Pending FileMaker run |
+
+## Initial inventory and grouped verification
+
+IS-PAGING-02 IS-01/IS-02 passed in Postman (user report, 10 December 2026).
+Current inventory projection IS-FIELDS-03 contains only Timestamp, ID and the five
+hashed customer values. The user waived an additional Postman retest; the active
+cycle is FM-FETCH-01 (fields/TO supplied and bound; select API worker, then run one page). All FileMaker fetch
+runs remain pending.
+
+`ExactSync.FetchAccounts` has field/TO bindings from the supplied export.
+Only the installed API script reference needs manual selection and its request
+flag enabled. The accepted Postman evidence and local one-operator quota behavior
+are documented in the runbook; general shared quota rollout remains separate. Follow
+the [installation/block guide](../scripts/REPLACE_INSTRUCTIONS.md#fetch-the-one-time-inventory-into-exactsync).
+For all cases below, actual FileMaker execution remains pending.
+
+| ID | Exact action | Expected result | Actual / pass-fail / date |
+|---|---|---|---|
+| FETCH-01 | Run before selecting API.Request/enabling $isRequestBound. | CONFIGURATION_REQUIRED before a request, find, record creation or field write. | Pending |
+| FETCH-02 | After selecting API.Request and setting $isRequestBound=True, run from the dedicated ExactSync layout with `Param.Make ( JSONSetElement ( "{}" ; "maxPages" ; 1 ; JSONNumber ) )`. | At most one page fetched and committed; four fields populated; safe counters and resumable state returned. No CRM/Exact write. | Pending |
+| FETCH-03 | Repeat in the same Pro session with maxPages 5. | Continues from the previous complete page, with at most five page GETs. Same UUID cannot create a duplicate. | Pending |
+| FETCH-04 | After the complete result, run once more. | Complete result without a new API request. | Pending |
+| FETCH-05 | Interrupt/fail a row commit in the first page, then retry with the retained state. | Current page checkpoint does not advance; committed rows replay idempotently; only the script's uncommitted row is reverted. | Pending |
+| FETCH-06 | In a new Pro/Server session, pass the previous result's full data.state object. Separately try a nonempty table without state. | Explicit state resumes; missing state blocks rather than assuming a fresh/complete inventory. Globals are not described as durable. | Pending |
+| FETCH-07 | Test quoted and numeric Timestamp values above 15 digits. | Quoted digits remain exact; unsafe numeric values block instead of accepting a rounded watermark. | Pending |
+| FETCH-08 | Test percent-escaped skiptoken, changed host/filter/select, duplicate query keys and repeated page-token cycles. | Valid components decode/encode once. Unsupported links and repeated committed page tokens block. | Pending |
+| FETCH-09 | Simulate successful page with zero minute/day quota; invalid daily reset; and API child QUOTA_EXHAUSTED. | Save valid page first, return paused/complete and make no further request. Invalid reset or child quota error sets operatorPause in retained state; the next invocation cannot send a page until resolved. | Pending |
+| FETCH-10 | Start in Find mode, with an uncommitted edit, or on a wrong layout TO. | WRONG_CONTEXT before account requests or writes; caller edits are not committed/reverted by the worker. | Pending |
+
+The [initial-sync design](../README.md#initial-sync-of-approximately-36000-customers)
+and [new API contract](../../docs/EXACT_API.md#reading-accounts-in-pages-for-initial-sync)
+are pending Postman and FileMaker execution. Use fictional replay fixtures for
+local failure tests; no production writes are authorized by this matrix.
+
+| ID | Setup and action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| INIT-01 | Read a multi-page inventory through the normal API worker. Include a short page with a continuation and a terminal page. | Every continuation is followed; no `$top`; only the terminal validated page closes the inventory. No write before completion. | Pending |
+| INIT-02 | Fail a staging row commit, then restart the page. Repeat with failed checkpoint commit. | Cursor never advances past unsaved rows; replay upserts by accountUUID without duplicates or a composite key; existing duplicate UUID matches block the worker. | Pending |
+| INIT-03 | Use Timestamp fixture `12345678901234567`, as a JSON string and numeric literal. Round-trip through request and durable state. | Every digit is preserved; filtering uses exactly that value. No float rounding or date conversion. | Pending |
+| INIT-04 | Match padded Exact Code `"             00123"` to CRM `"00123"`; include `"123"` as another code and a supplier/prospect match. | Correct exact text match across all account types; significant zeroes survive. | Pending |
+| INIT-05 | Duplicate a code in eligible CRM records; separately return two Exact UUIDs for one code. Test a stored UUID with a different code. | Affected records block before linking/writing. No code-based relink overrides an existing UUID. | Pending |
+| INIT-06 | Equal staged five-field customer data with empty local exact_hash; omit all financial/status properties. | Equal row initializes customer-data hash/link without PUT using observation time. No financial or sales-status check is claimed; an explicit settings resync remains separate. | Pending |
+| INIT-07 | Code absent from inventory; fresh pre-create lookup finds an account created since the scan. | No POST. Apply the normal one-match/identity path. An incomplete fresh lookup cannot authorize POST. | Pending |
+| INIT-08 | Commit a pending PUT/POST, then stop after the write but before readback. Restart the Server session. | Pending state, expected hash/settings and candidate UUID survive. Verification precedes new writes; uncertain POST is never repeated. | Pending |
+| INIT-09 | Separately approved group of fixture writes; read delta from the saved complete watermark. Include unrelated changed accounts and multiple pages. | Pending UUIDs are verified against post-write returned data only. Full mapped values/flags require a separately verified expanded projection or individual GET; the seven-field inventory alone is insufficient. Other accounts cause no CRM master-data writes. | Pending |
+| INIT-10 | Omit a pending UUID from delta, delete it externally, or return different values. | Individual GET fallback or blocking discrepancy; never finalization based on old staging data or absence alone. | Pending |
+| INIT-11 | Exhaust quota after a valid page or mid-write group. Restart after the documented pause. | Apply received page locally; persist pause/pending state, send no further request, resume verification first with retained staging. | Pending |
+| INIT-12 | Change CRM data during deferred verification; fail the final metadata commit. | Last successful markers remain recoverable; newer CRM values stay due. Cursor/checkpoint cannot lose pending verification evidence. | Pending |
+| INIT-13 | Supply a next link to another host/division/resource, a repeated URL or changed filter; test escaped skip tokens through API.Request. | Invalid links block. Valid continuation values decode/encode exactly once and keep their meaning. | Pending |
+| INIT-14 | Close/reopen the four-field helper table across sessions; deliberately restart an incomplete inventory before writes. Also test a confirmed division move. | Resume retains the same table/progress. Full restart resets both together; no stale rows survive into a new inventory. A move invalidates the cursor; pending writes require reconciliation first. | Pending |
+| INIT-15 | Dry-run classification of approximately 36,000 customers. | Indexed local matching; counts equal/update/create/blocked reconcile with eligible population; no POST/PUT or new success marker for mismatches. Memory remains bounded to a page plus local working state. | Pending |
+
 ## `Exact.Account.SyncPending` (scheduled wrapper)
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |

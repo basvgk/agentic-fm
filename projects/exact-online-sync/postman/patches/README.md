@@ -2,6 +2,35 @@
 
 Use these patches when a test script changes after you have customized the imported collection. Do not re-import or replace the collection; this preserves your parameters, variables, authorization, and other local changes.
 
+## Initial Sync Accounts selection — IS-FIELDS-03
+
+The reduced-projection Postman retest was explicitly waived by the user.
+Proceed to FileMaker; the following patch/rerun procedure remains available for
+future troubleshooting and is not required for this handoff. The user reported both pagination repair tests passed
+under **IS-PAGING-02**. Revision **IS-FIELDS-03** retains those CRM/crm checks and
+selects only `Timestamp,ID,Code,Name,AddressLine1,Postcode,City`. Financial settings,
+IsSales and Status are neither selected nor required by this inventory parser.
+
+1. Select the **Exact Online - Initial sync read-only gates collection itself**,
+   rather than the IS-01 request.
+2. In **Scripts → Pre-request**, replace all text with
+   [initial-sync-collection-pre-request.js](initial-sync-collection-pre-request.js).
+3. In **Scripts → Post-response** (or Tests), replace all text with
+   [initial-sync-collection-post-response.js](initial-sync-collection-post-response.js).
+   Save the collection. Both scripts begin with `IS-FIELDS-03`.
+4. Send **IS-01** once more. The pre-request script changes account_select from
+   the old 12-field value and deliberately starts a new inventory with the reduced
+   projection. Do not reuse the previous next-page URL. If IS-01 passes, send
+   **IS-02** once to confirm continuation with the same seven fields.
+5. Stop after that next page, on a failed assertion, or on a quota pause.
+   Report **IS-01/IS-02 passed**, or only failed assertion lines. Do not paste
+   customer bodies, headers or populated collection state. The remaining
+   inventory/delta cycles follow after this repair is confirmed.
+
+The request URL template and OAuth settings stay as configured; account_select
+is updated by the patch. No write request is introduced.
+The full importable collection contains the same revision for fresh imports.
+
 ## Request 03 parser fix
 
 1. Open **03 - Validate fixed GLAccountSales GUID** in your existing Phase 2 collection.

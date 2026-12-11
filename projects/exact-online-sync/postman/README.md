@@ -5,8 +5,52 @@
 | [Read-only collection](Exact.read-only.postman_collection.json) | Earlier OAuth and read checks. Division is prefilled at `2611356` and request 01 leaves it unchanged. Request 03 filters on `IsSales`; use Phase 2 request 02 to look across all Accounts. |
 | [Phase 2 collection](Exact.phase2.postman_collection.json) + [environment template](Exact.phase2.postman_environment.template.json) | Code lookup, ledger validation, account create/read/update, and OAuth refresh. |
 | [Final payload add-on](Exact.phase2-final-payload.postman_collection.json) | Full mapped update, restore, and create with empty optional fields. Use the existing Phase 2 environment. |
+| [Initial-sync read-only gates](Exact.initial-sync.postman_collection.json) | Full Sync Accounts inventory, continuation and incremental read tests. Uses the existing environment/token; no writes. |
 
 ## Setup
+
+For initial sync, import only the new initial-sync collection and select the
+existing Phase 2 LOCAL ONLY environment. Select the saved TestPostman token in
+the new collection's Authorization tab. Keep base_url and division unchanged.
+IS-01/IS-02 pagination passed under IS-PAGING-02. The user accepted the smaller
+selection without another Postman test; proceed to FileMaker. For future
+Postman use, apply the current
+[IS-FIELDS-03 collection patches](patches/README.md#initial-sync-accounts-selection--is-fields-03)
+in place to select only the seven inventory fields; do not re-import your existing
+configured collection. Restart at IS-01 when changing the projection so an old
+continuation cannot retain the previous field selection.
+The [initial-sync design](../filemaker/README.md#initial-sync-of-approximately-36000-customers)
+describes the planned use of its results.
+
+1. Send **IS-01** once. Then send **IS-02** manually while the collection variable
+   `inventory_next_url` is nonempty, until `inventory_complete = YES`. Do not add
+   `$top` to create a shorter test: pagination itself is the behavior being tested.
+   For approximately 36,000 accounts this is about 36 sequential reads. Respect
+   the quota pause if other work has already used the available minute/day budget.
+2. Send **IS-03**, then **IS-04** for any continuation, until `delta_complete = YES`.
+   An empty `d.results` without a continuation is valid. Without a known intervening
+   change this proves only delta query/empty handling, not own-write visibility.
+3. Before grouped verification can be used, perform a **separately approved**
+   existing designated fixture PUT after completing an inventory and before its
+   delta. The read-only collection never performs this write. Verify that the
+   delta contains that fixture UUID with its changed values, newer Timestamp and
+   all selected fields; compare against the existing single-account GET test.
+   Then restore through the existing approved fixture process. Set `restart_delta`
+   to `YES` only for an intentional repeated delta from the same inventory watermark.
+4. Report pass/fail for the four request types, total pages/rows and whether the
+   final page had no continuation. `last_summary` stores those safe counts. Note
+   whether Timestamp arrived as a JSON string or numeric literal, without sharing
+   account bodies. The test parser preserves large integer literals before parsing.
+   Report a failed assertion if the proposed response shape differs; do not loosen
+   the parser to accept arbitrary envelopes.
+
+The collection stores only paging/test state, not the account dataset. Its cursor
+must not be copied into FileMaker as a completed inventory checkpoint: FileMaker
+must save its own staging rows before advancing. Local populated collection state
+and raw results must stay out of Git. To deliberately start a new inventory, set
+`restart_inventory = YES`; do not repeatedly refetch a completed list during normal
+operation. The collection stops additional sends at zero remaining or a quota
+pause; it makes no automatic token refresh calls or HTTP retries.
 
 For a fresh Phase 2 setup, use **Import → Files** for the Phase 2 collection and environment template. The template contains placeholders only. Select **Exact Online Phase 2 - LOCAL ONLY** and paste values into its local variable rows. Use the [patches](patches/README.md) to update an existing locally edited collection in place. Re-importing can create a duplicate and leave local authorization and variables in the original. To add the final payload checks, import only the add-on and keep the existing environment.
 

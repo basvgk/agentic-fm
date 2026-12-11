@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="False" id="61" name="Insert Text"><SelectAll state="False"/><Text>ExactSync.FetchAccounts&#13;PURPOSE:&#13;	Read the one-time seven-field Exact customer inventory into ExactSync in bounded blocks.&#13;	No POST/PUT, customer changes, automatic deletions or table reset.&#13;Requires:&#13;	ExactSync field references are bound; select the existing API worker and set $isRequestBound=True.&#13;	IS-01/IS-02 passed; smaller selection accepted. Read worker honors its own returned quota pause.&#13;	One manual inventory process only; no concurrent Exact jobs. Run in Browse mode with no edits.&#13;Context:&#13;	Run from the dedicated ExactSync layout. Its found set is used for indexed UUID finds.&#13;	Call chain: caller &gt; ExactSync.FetchAccounts &gt; Exact.API.Request &gt; OAuth worker.&#13;Parameters (JSON via Param.Make):&#13;			- maxPages (number, optional; default 1): maximum page GETs in this invocation, 1..40.&#13;			- state (object, optional): previous data.state; overrides the same-session checkpoint.&#13;&#13;	Example:&#13;			{"maxPages":5}&#13;&#13;Result (JSON via Response.Make):&#13;			- schemaVersion (number): 1.&#13;			- ok (boolean): false when a framework error occurred.&#13;			- data.outcome ("more" | "complete" | "paused" | "failed"): next caller action.&#13;			- data.pages (number): fully saved pages in this invocation.&#13;			- data.rowsProcessed (number): visited account rows, including replayed rows.&#13;			- data.cacheCount (number): total ExactSync records after committed writes.&#13;			- data.state (object/string): last fully saved page checkpoint, or empty before initialization.&#13;			- error (object): empty on success; stable framework error on failure.&#13;&#13;	Example:&#13;			{"schemaVersion":1,"ok":true,"data":{"outcome":"complete","pages":1,&#13;			"rowsProcessed":1000,"cacheCount":1000,&#13;			"state":{"inventoryComplete":true,"nextQuery":{},"watermark":"123",&#13;			"cacheCount":1000,"pauseUntilMs":0,"operatorPause":false,"seenTokens":""}},"error":{}}&#13;&#13;Errors:&#13;	CONFIGURATION_REQUIRED, INVALID_PARAMETER, WRONG_CONTEXT, STATE_INVALID, API.REQUEST_FAILED,&#13;	PAGE_INVALID, NEXT_INVALID, ROW_INVALID, FIND_FAILED, DUPLICATE_UUID, RECORD_WRITE_FAILED,&#13;	COMMIT_FAILED, CACHE_INVALID. The failing page remains uncheckpointed and can be replayed.&#13;Notes:&#13;	BLOCK GUIDE: first call maxPages=1, inspect records, then repeat maxPages=5 in the same Pro session.&#13;	Continue until outcome=complete. Each page contains at most 1000 accounts.&#13;	State is retained in $$EXACT.INITIAL.STATE only for this session, after each fully saved page.&#13;	For Server/new sessions pass saved data.state explicitly; caller must persist it if needed.&#13;	On lost state, pass a saved result checkpoint. Otherwise manually reset cache and state before writes.&#13;	Never discard staging while customer writes/pending verification are in progress.&#13;	On paused, honor the returned deadline/operator flag before resuming; save returned state on errors too.&#13;	No customer bodies in result/logs. The unbound API call blocks every request and field update.&#13;History:&#13;	BGK 2026-12-10 - Bound supplied ExactSync fields/TO; manual inventory with local quota pauses.&#13;	Static validation only; FileMaker/API execution pending.&#13;</Text><Field>$README</Field></Step>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="85" name="Allow User Abort"><Set state="False"/></Step>
+  <Step enable="True" id="86" name="Set Error Capture"><Set state="True"/></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$params</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Trace.Init]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pages</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rowsProcessed</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRecordOwned</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$state</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["failed"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$outcome</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Bind and verify prerequisites</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Fields/TO are bound from the supplied export. BINDING REQUIRED: select Exact.API.Request, then set $isRequestBound=True.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRequestBound</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["ExactSync"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$targetTO</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["Timestamp,ID,Code,Name,AddressLine1,Postcode,City"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$select</Name></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not $isRequestBound]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CONFIGURATION_REQUIRED" ; "Select the existing Exact.API.Request script, then set $isRequestBound to True." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( WindowMode ) ≠ 0 or Get ( RecordOpenState ) ≠ 0 or not Exact ( Get ( LayoutTableName ) ; $targetTO )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "WRONG_CONTEXT" ; "Run from the bound ExactSync utility layout in Browse mode with no uncommitted edits." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Read input and resume state</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>The checkpoint advances after a complete page only. No additional schema fields are required by this worker.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( IsEmpty ( Param.Payload ) ; "{}" ; Param.Payload )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$payload</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "maxPages" ) ) ; 1 ; JSONGetElement ( $payload ; "maxPages" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$maxPages</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; "maxPages" ; GetAsNumber ( $maxPages ) ; JSONNumber )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeParameter</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $payload ; "" ) ≠ JSONObject or not ( $maxPages ≥ 1 and $maxPages ≤ 40 and Int ( $maxPages ) = $maxPages ) or ( not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "maxPages" ) ) and JSONGetElementType ( $payload ; "maxPages" ) ≠ JSONNumber )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "Use an object with optional integer maxPages 1..40 and optional object state." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[not IsEmpty ( FilterValues ( JSONListKeys ( $payload ; "" ) ; "state" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$hasState</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$hasState and JSONGetElementType ( $payload ; "state" ) ≠ JSONObject]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "INVALID_PARAMETER" ; "state must be an object." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( $hasState ; JSONGetElement ( $payload ; "state" ) ; $$EXACT.INITIAL.STATE )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$state</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[IsEmpty ( $state )]]></Calculation></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( TotalRecordCount ) > 0]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "STATE_INVALID" ; "Nonempty cache without a checkpoint. Pass a saved checkpoint; a fresh inventory requires an empty table." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "inventoryComplete" ; False ; JSONBoolean ] ; [ "nextQuery" ; JSONSetElement ( "{}" ; [ "['$filter']" ; "Timestamp gt 1" ; JSONString ] ; [ "['$select']" ; $select ; JSONString ] ) ; JSONObject ] ; [ "watermark" ; "1" ; JSONString ] ; [ "cacheCount" ; Get ( TotalRecordCount ) ; JSONNumber ] ; [ "pauseUntilMs" ; 0 ; JSONNumber ] ; [ "operatorPause" ; False ; JSONBoolean ] ; [ "seenTokens" ; "" ; JSONString ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$state</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $state ; "" ) ≠ JSONObject or JSONGetElementType ( $state ; "inventoryComplete" ) ≠ JSONBoolean or JSONGetElementType ( $state ; "watermark" ) ≠ JSONString or JSONGetElementType ( $state ; "cacheCount" ) ≠ JSONNumber or JSONGetElement ( $state ; "cacheCount" ) > Get ( TotalRecordCount ) or JSONGetElementType ( $state ; "pauseUntilMs" ) ≠ JSONNumber or JSONGetElementType ( $state ; "operatorPause" ) ≠ JSONBoolean or JSONGetElementType ( $state ; "seenTokens" ) ≠ JSONString]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "STATE_INVALID" ; "Invalid checkpoint or missing retained cache rows." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $state ; "watermark" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$watermark</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not ( not IsEmpty ( $watermark ) and Exact ( Filter ( $watermark ; "0123456789" ) ; $watermark ) ) or Left ( $watermark ; 1 ) = "0"]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "STATE_INVALID" ; "Watermark must contain positive decimal digits without leading zeroes." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$state]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.INITIAL.STATE</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( JSONGetElement ( $state ; "inventoryComplete" ) ; "complete" ; "more" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$outcome</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[JSONGetElement ( $state ; "inventoryComplete" )]]></Calculation></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElement ( $state ; "operatorPause" ) or JSONGetElement ( $state ; "pauseUntilMs" ) > Get ( CurrentTimeUTCMilliseconds )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["paused"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$outcome</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Read pages</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Each request uses the existing API worker. Never send absolute continuation URLs to that worker.</Text></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[$pages ≥ $maxPages or $outcome = "complete" or $outcome = "paused"]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $state ; "nextQuery" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$query</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONListKeys ( $query ; "" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$queryKeys</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $query ; "['$skiptoken']" ) = JSONString and not IsEmpty ( FilterValues ( JSONGetElement ( $state ; "seenTokens" ) ; JSONGetElement ( $query ; "['$skiptoken']" ) ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NEXT_INVALID" ; "A previously committed page token was repeated." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $query ; "" ) ≠ JSONObject or JSONGetElementType ( $query ; "['$filter']" ) ≠ JSONString or not Exact ( JSONGetElement ( $query ; "['$filter']" ) ; "Timestamp gt 1" ) or JSONGetElementType ( $query ; "['$select']" ) ≠ JSONString or not Exact ( JSONGetElement ( $query ; "['$select']" ) ; $select ) or ValueCount ( $queryKeys ) > 3 or ( ValueCount ( $queryKeys ) = 3 and ( JSONGetElementType ( $query ; "['$skiptoken']" ) ≠ JSONString or IsEmpty ( JSONGetElement ( $query ; "['$skiptoken']" ) ) ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "STATE_INVALID" ; "Unverified continuation query; expected the fixed filter/select and optional skiptoken." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "method" ; "GET" ; JSONString ] ; [ "path" ; "/api/v1/2611356/sync/CRM/Accounts" ; JSONString ] ; [ "query" ; $query ; JSONObject ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$request</Name></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>BINDING REQUIRED: select the existing Exact.API.Request script.</Text></Step>
+  <Step enable="True" id="1" name="Perform Script"><Calculation><![CDATA[Param.Make ( $request )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.Capture]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Response.GetData]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$http</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[If ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONSetElement ( "{}" ; "httpStatus" ; JSONGetElement ( $http ; "httpStatus" ) ; JSONNumber ) ; "" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$safeChildResponseData</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Response.IsOK]]></Calculation></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Exact ( Response.GetErrorCode ; "QUOTA_EXHAUSTED" )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $state ; "operatorPause" ; True ; JSONBoolean )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$state</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$state]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.INITIAL.STATE</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; "childErrorCode" ; Response.GetErrorCode ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "API.REQUEST_FAILED" ; "The request worker failed; retain the last checkpoint and honor its quota/authentication result." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $http ; "body" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$body</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Get ( CurrentHostTimestamp )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pageObservedAt</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElement ( $http ; "httpStatus" ) ≠ 200 or JSONGetElementType ( $http ; "transportError" ) ≠ JSONString or not IsEmpty ( JSONGetElement ( $http ; "transportError" ) ) or JSONGetElementType ( $body ; "d" ) ≠ JSONObject or JSONGetElementType ( $body ; "d.results" ) ≠ JSONArray or not IsEmpty ( FilterValues ( JSONListKeys ( $body ; "" ) ; "__next" ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "PAGE_INVALID" ; "Expected HTTP 200 without transport error and the Postman-verified d.results envelope." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[ValueCount ( JSONListKeys ( $body ; "d.results" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rowCount</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$rowCount > 1000]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "PAGE_INVALID" ; "Page exceeded the documented 1000-row limit." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Validate next page</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Accept the fixed HTTPS resource with CRM or the observed crm spelling only. Decode query once; API.Request encodes once.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[not IsEmpty ( FilterValues ( JSONListKeys ( $body ; "d" ) ; "__next" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$hasNext</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["{}"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nextQuery</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$hasNext]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $body ; "d.__next" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nextURL</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["https://start.exactonline.nl/api/v1/2611356/sync/CRM/Accounts?"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$prefix</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $body ; "d.__next" ) ≠ JSONString or not ( Exact ( Left ( $nextURL ; Length ( $prefix ) ) ; $prefix ) or Exact ( Left ( $nextURL ; Length ( $prefix ) ) ; Substitute ( $prefix ; "/sync/CRM/" ; "/sync/crm/" ) ) ) or PatternCount ( $nextURL ; "#" ) or PatternCount ( $nextURL ; Char ( 13 ) ) or PatternCount ( $nextURL ; Char ( 10 ) ) or Length ( $nextURL ) > 6000 or $rowCount = 0]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NEXT_INVALID" ; "Unexpected continuation destination, empty page or unsupported continuation representation." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Substitute ( Middle ( $nextURL ; Length ( $prefix ) + 1 ; Length ( $nextURL ) ) ; "&" ; ¶ )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pairs</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pairNo</Name></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[$pairNo > ValueCount ( $pairs )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[GetValue ( $pairs ; $pairNo )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pair</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Position ( $pair ; "=" ; 1 ; 1 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$eq</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$eq < 2]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NEXT_INVALID" ; "Malformed continuation query pair." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "[]" ; [ "[0]" ; Left ( $pair ; $eq - 1 ) ; JSONString ] ; [ "[1]" ; Middle ( $pair ; $eq + 1 ; Length ( $pair ) ) ; JSONString ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$components</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [ ~j = 0 ; ~out = "[]" ] ; ~j < 2 ; [
+	~raw = JSONGetElement ( $components ; "[" & ~j & "]" ) ;
+	~hex = While ( [ ~i = 1 ; ~h = "" ; ~valid = True ; ~digits = "0123456789ABCDEF" ] ;
+		~i ≤ Length ( ~raw ) and ~valid ; [
+			~c = Middle ( ~raw ; ~i ; 1 ) ;
+			~escaped = Exact ( ~c ; "%" ) ;
+			~pair = Upper ( Middle ( ~raw ; ~i + 1 ; 2 ) ) ;
+			~n = Code ( ~c ) ;
+			~valid = If ( ~escaped ; Length ( ~pair ) = 2 and not Exact ( ~pair ; "00" ) and Exact ( Filter ( ~pair ; ~digits ) ; ~pair ) ; ~n ≥ 32 and ~n ≤ 126 ) ;
+			~h = ~h & Case ( ~escaped ; ~pair ; Exact ( ~c ; "+" ) ; "20" ; Middle ( ~digits ; Int ( ~n / 16 ) + 1 ; 1 ) & Middle ( ~digits ; Mod ( ~n ; 16 ) + 1 ; 1 ) ) ;
+			~i = ~i + If ( ~escaped ; 3 ; 1 )
+		] ; If ( ~valid ; ~h ; "?" ) ) ;
+	~out = JSONSetElement ( ~out ; "[" & ~j & "]" ; If ( Exact ( ~hex ; "?" ) ; "?" ; If ( IsEmpty ( ~hex ) ; "" ; TextDecode ( HexDecode ( ~hex ) ; "utf-8" ) ) ) ; JSONString ) ;
+	~j = ~j + 1
+] ; ~out )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$decoded</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $decoded ; "[0]" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$key</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $decoded ; "[1]" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$value</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not ( Exact ( $key ; "$filter" ) or Exact ( $key ; "$select" ) or Exact ( $key ; "$skiptoken" ) ) or not IsEmpty ( FilterValues ( JSONListKeys ( $nextQuery ; "" ) ; $key ) ) or Exact ( $value ; "?" ) or PatternCount ( $value ; Char ( 13 ) ) or PatternCount ( $value ; Char ( 10 ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NEXT_INVALID" ; "Unsupported, duplicate or invalid continuation component." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $nextQuery ; "['" & $key & "']" ; $value ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nextQuery</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$pairNo + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pairNo</Name></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[IsEmpty ( FilterValues ( JSONListKeys ( $nextQuery ; "" ) ; "$select" ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $nextQuery ; "['$select']" ; $select ; JSONString )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$nextQuery</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not Exact ( JSONGetElement ( $nextQuery ; "['$filter']" ) ; "Timestamp gt 1" ) or not Exact ( JSONGetElement ( $nextQuery ; "['$select']" ) ; $select ) or JSONGetElementType ( $nextQuery ; "['$skiptoken']" ) ≠ JSONString or IsEmpty ( JSONGetElement ( $nextQuery ; "['$skiptoken']" ) ) or Exact ( JSONGetElement ( $nextQuery ; "['$skiptoken']" ) ; JSONGetElement ( $query ; "['$skiptoken']" ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NEXT_INVALID" ; "Continuation must retain the filter/projection and advance its skiptoken." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Save account rows</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>UUID is the only upsert key. Every row commits before the page checkpoint; interrupted pages replay safely.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$watermark]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pageMax</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rowNo</Name></Step>
+  <Step enable="True" id="71" name="Loop"><FlushType value="Always"/></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[$rowNo ≥ $rowCount]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $body ; "d.results[" & $rowNo & "]" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$account</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Lower ( JSONGetElement ( $account ; "ID" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$uuid</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[GetAsText ( JSONGetElement ( $account ; "Timestamp" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$version</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElementType ( $account ; "Timestamp" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$versionType</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [ ~keys = "AddressLine1¶Postcode¶City" ; ~i = 1 ; ~valid = True ] ; ~i ≤ ValueCount ( ~keys ) and ~valid ; [ ~type = JSONGetElementType ( $account ; GetValue ( ~keys ; ~i ) ) ; ~valid = ~type = JSONString or ~type = JSONNull ; ~i = ~i + 1 ] ; ~valid )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$validNullable</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElementType ( $account ; "" ) ≠ JSONObject or JSONGetElementType ( $account ; "ID" ) ≠ JSONString or Length ( $uuid ) ≠ 36 or not Exact ( Filter ( Substitute ( $uuid ; "-" ; "" ) ; "0123456789abcdef" ) ; Substitute ( $uuid ; "-" ; "" ) ) or Length ( Substitute ( $uuid ; "-" ; "" ) ) ≠ 32 or Middle ( $uuid ; 9 ; 1 ) ≠ "-" or Middle ( $uuid ; 14 ; 1 ) ≠ "-" or Middle ( $uuid ; 19 ; 1 ) ≠ "-" or Middle ( $uuid ; 24 ; 1 ) ≠ "-" or JSONGetElementType ( $account ; "Code" ) ≠ JSONString or JSONGetElementType ( $account ; "Name" ) ≠ JSONString or not $validNullable or not ( not IsEmpty ( $version ) and Exact ( Filter ( $version ; "0123456789" ) ; $version ) ) or Left ( $version ; 1 ) = "0" or Exact ( $version ; "1" ) or not ( $versionType = JSONString or ( $versionType = JSONNumber and Length ( $version ) ≤ 15 ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "pageInRun" ; $pages + 1 ; JSONNumber ] ; [ "rowIndex" ; $rowNo ; JSONNumber ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "ROW_INVALID" ; "Invalid selected account data or Timestamp precision cannot be guaranteed." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ;
+	[ "Timestamp" ; $version ; JSONString ] ;
+	[ "ID" ; JSONGetElement ( $account ; "ID" ) ; JSONGetElementType ( $account ; "ID" ) ] ;
+	[ "Code" ; JSONGetElement ( $account ; "Code" ) ; JSONGetElementType ( $account ; "Code" ) ] ;
+	[ "Name" ; JSONGetElement ( $account ; "Name" ) ; JSONGetElementType ( $account ; "Name" ) ] ;
+	[ "AddressLine1" ; JSONGetElement ( $account ; "AddressLine1" ) ; JSONGetElementType ( $account ; "AddressLine1" ) ] ;
+	[ "Postcode" ; JSONGetElement ( $account ; "Postcode" ) ; JSONGetElementType ( $account ; "Postcode" ) ] ;
+	[ "City" ; JSONGetElement ( $account ; "City" ) ; JSONGetElementType ( $account ; "City" ) ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$account</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[While ( [ ~code = JSONGetElement ( $account ; "Code" ) ] ; Exact ( Left ( ~code ; 1 ) ; " " ) ; [ ~code = Middle ( ~code ; 2 ; Length ( ~code ) ) ] ; ~code )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$accountCode</Name></Step>
+  <Step enable="True" id="22" name="Enter Find Mode"><Restore state="False"/><Pause state="False"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "FIND_FAILED" ; "Could not enter Find mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA["==" & $uuid]]></Calculation><Field table="ExactSync" id="7" name="accountUUID"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "FIND_FAILED" ; "Could not set the UUID find criterion." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="28" name="Perform Find"><Restore state="False"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.GetCode ≠ 401]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "FIND_FAILED" ; "UUID lookup failed." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[FMError.Clear]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( FoundCount ) > 1]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "DUPLICATE_UUID" ; "Duplicate ExactSync UUID; stop and repair the staging key." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$shouldWriteRow</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( FoundCount ) = 0]]></Calculation></Step>
+  <Step enable="True" id="7" name="New Record/Request"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "Could not create an ExactSync row." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRecordOwned</Name></Step>
+  <Step enable="True" id="69" name="Else"></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[ExactSync::accountJSON]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$existingAccount</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[GetAsText ( JSONGetElement ( $existingAccount ; "Timestamp" ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$existingVersion</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not ( not IsEmpty ( $existingVersion ) and Exact ( Filter ( $existingVersion ; "0123456789" ) ; $existingVersion ) )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "CACHE_INVALID" ; "Existing staging row has no valid Timestamp; bind its read or repair the row." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+	~a = GetAsText ( $version ) ; ~b = GetAsText ( $existingVersion ) ;
+	~i = While ( [ ~n = 1 ] ;
+		~n ≤ Min ( Length ( ~a ) ; Length ( ~b ) )
+		and Exact ( Middle ( ~a ; ~n ; 1 ) ; Middle ( ~b ; ~n ; 1 ) ) ;
+		[ ~n = ~n + 1 ] ; ~n )
+] ;
+	Case (
+		Length ( ~a ) > Length ( ~b ) ; True ;
+		Length ( ~a ) < Length ( ~b ) ; False ;
+		Code ( Middle ( ~a ; ~i ; 1 ) ) > Code ( Middle ( ~b ; ~i ; 1 ) )
+	)
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$shouldWriteRow</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$shouldWriteRow]]></Calculation></Step>
+  <Step enable="True" id="133" name="Open Record/Request"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "ExactSync row could not be locked." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRecordOwned</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$shouldWriteRow]]></Calculation></Step>
+  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA[$uuid]]></Calculation><Field table="ExactSync" id="7" name="accountUUID"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA[$accountCode]]></Calculation><Field table="ExactSync" id="8" name="accountCode"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA[$account]]></Calculation><Field table="ExactSync" id="9" name="accountJSON"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="76" name="Set Field"><Calculation><![CDATA[$pageObservedAt]]></Calculation><Field table="ExactSync" id="10" name="observedAt"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "RECORD_WRITE_FAILED" ; "An ExactSync field could not be written." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="75" name="Commit Records/Requests"><NoInteract state="True"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "COMMIT_FAILED" ; "Could not commit the ExactSync row; retain the previous page checkpoint." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isRecordOwned</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+	~a = GetAsText ( $version ) ; ~b = GetAsText ( $pageMax ) ;
+	~i = While ( [ ~n = 1 ] ;
+		~n ≤ Min ( Length ( ~a ) ; Length ( ~b ) )
+		and Exact ( Middle ( ~a ; ~n ; 1 ) ; Middle ( ~b ; ~n ; 1 ) ) ;
+		[ ~n = ~n + 1 ] ; ~n )
+] ;
+	Case (
+		Length ( ~a ) > Length ( ~b ) ; True ;
+		Length ( ~a ) < Length ( ~b ) ; False ;
+		Code ( Middle ( ~a ; ~i ; 1 ) ) > Code ( Middle ( ~b ; ~i ; 1 ) )
+	)
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isPageMax</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$isPageMax]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$version]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pageMax</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$rowNo + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rowNo</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$rowsProcessed + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$rowsProcessed</Name></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Checkpoint this saved page</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Only now may the next query and maximum row version advance. Persist returned state outside this session if needed.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pauseUntilMs</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$requiresOperator</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Exact ( JSONGetElement ( $http ; "headers.rateLimitRemaining" ) ; "0" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$dailyZero</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Exact ( JSONGetElement ( $http ; "headers.rateLimitMinutelyRemaining" ) ; "0" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$minuteZero</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$dailyZero]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $http ; "headers.rateLimitReset" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$resetText</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( $resetText ) and Exact ( Filter ( $resetText ; "0123456789" ) ; $resetText ) and GetAsNumber ( $resetText ) > Get ( CurrentTimeUTCMilliseconds )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[GetAsNumber ( $resetText )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pauseUntilMs</Name></Step>
+  <Step enable="True" id="69" name="Else"></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$requiresOperator</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$minuteZero]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONGetElement ( $http ; "headers.rateLimitMinutelyReset" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$resetText</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Max ( $pauseUntilMs ; If ( not IsEmpty ( $resetText ) and Exact ( Filter ( $resetText ; "0123456789" ) ; $resetText ) and GetAsNumber ( $resetText ) > Get ( CurrentTimeUTCMilliseconds ) ; GetAsNumber ( $resetText ) ; Get ( CurrentTimeUTCMilliseconds ) + 60000 ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pauseUntilMs</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "inventoryComplete" ; not $hasNext ; JSONBoolean ] ; [ "nextQuery" ; $nextQuery ; JSONObject ] ; [ "watermark" ; $pageMax ; JSONString ] ; [ "cacheCount" ; Get ( TotalRecordCount ) ; JSONNumber ] ; [ "pauseUntilMs" ; $pauseUntilMs ; JSONNumber ] ; [ "operatorPause" ; $requiresOperator ; JSONBoolean ] ; [ "seenTokens" ; List ( JSONGetElement ( $state ; "seenTokens" ) ; If ( JSONGetElementType ( $query ; "['$skiptoken']" ) = JSONString ; JSONGetElement ( $query ; "['$skiptoken']" ) ; "" ) ) ; JSONString ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$state</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$state]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.INITIAL.STATE</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$pageMax]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$watermark</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[$pages + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$pages</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Case ( not $hasNext ; "complete" ; $dailyZero or $minuteZero ; "paused" ; "more" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$outcome</Name></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="73" name="End Loop"/>
+  <Step enable="True" id="89" name="# (comment)"></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>────────────────────────────────────────</Text></Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Cleanup, summary and one error log</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Revert only a row opened by this worker. Returned state excludes the uncheckpointed page even after partial row commits.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[$isRecordOwned]]></Calculation></Step>
+  <Step enable="True" id="51" name="Revert Record/Request"><NoInteract state="True"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Keep the original framework error. A failed cleanup requires operator review; do not advance the checkpoint.</Text></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Get ( WindowMode ) = 1]]></Calculation></Step>
+  <Step enable="True" id="55" name="Enter Browse Mode"><Pause state="False"/></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Preserve the original error; mode cleanup did not succeed.</Text></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["failed"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$outcome</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "outcome" ; $outcome ; JSONString ] ; [ "pages" ; $pages ; JSONNumber ] ; [ "rowsProcessed" ; $rowsProcessed ; JSONNumber ] ; [ "cacheCount" ; If ( not IsEmpty ( $targetTO ) and Exact ( Get ( LayoutTableName ) ; $targetTO ) ; Get ( TotalRecordCount ) ; 0 ) ; JSONNumber ] ; [ "state" ; $state ; If ( IsEmpty ( $state ) ; JSONString ; JSONObject ) ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$data</Name></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation></Step>
+  <Step enable="True" id="164" name="Perform Script on Server"><WaitForCompletion state="False"/><Calculation><![CDATA[Error.Get]]></Calculation><Script id="1330" name="(94000) Creeer foutmelding"/></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="89" name="# (comment)"><Text>SECURITY: result has counters and a paging checkpoint only; no customer bodies. Parent must omit opaque cursor values from error logs.</Text></Step>
+  <Step enable="True" id="103" name="Exit Script"><Calculation><![CDATA[Response.Make ( $data )]]></Calculation></Step>
+</fmxmlsnippet>

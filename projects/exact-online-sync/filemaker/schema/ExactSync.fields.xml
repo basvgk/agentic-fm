@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Field id="1" dataType="Text" fieldType="Normal" name="__id">
+    <Comment>Unique identifier of each record in this table</Comment>
+    <AutoEnter allowEditing="False" overwriteExistingValue="True" alwaysEvaluate="False" constant="False" furigana="False" lookup="False" calculation="True">
+      <ConstantData/>
+      <Calculation table="ExactSync"><![CDATA[Get( UUID )]]></Calculation>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="True"/>
+      <Unique value="True"/>
+      <Existing value="False"/>
+      <StrictValidation value="True"/>
+    </Validation>
+    <Storage autoIndex="True" index="Minimal" indexLanguage="Unicode_Raw" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="8" dataType="Text" fieldType="Normal" name="accountCode">
+    <Comment/>
+    <AutoEnter allowEditing="True" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="False"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="False"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="9" dataType="Text" fieldType="Normal" name="accountJSON">
+    <Comment/>
+    <AutoEnter allowEditing="True" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="False"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="False"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="7" dataType="Text" fieldType="Normal" name="accountUUID">
+    <Comment/>
+    <AutoEnter allowEditing="True" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="False"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="False"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="3" dataType="Text" fieldType="Normal" name="createdBy">
+    <Comment>Account name of the user who created each record</Comment>
+    <AutoEnter allowEditing="False" value="CreationAccountName" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="True"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="True"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="2" dataType="TimeStamp" fieldType="Normal" name="creationTimestamp">
+    <Comment>Date and time each record was created</Comment>
+    <AutoEnter allowEditing="False" value="CreationTimeStamp" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <StrictDataType value="FourDigitYear"/>
+      <NotEmpty value="True"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="True"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="6" dataType="Number" fieldType="Normal" name="creationTimestampUTCms">
+    <Comment/>
+    <AutoEnter allowEditing="True" value="ConstantData" constant="True" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="False"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="False"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text>UTC timestamp record was created in ms</Text>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="4" dataType="TimeStamp" fieldType="Normal" name="modificationTimestamp">
+    <Comment>Date and time each record was last modified</Comment>
+    <AutoEnter allowEditing="False" value="ModificationTimeStamp" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <StrictDataType value="FourDigitYear"/>
+      <NotEmpty value="True"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="True"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="5" dataType="Text" fieldType="Normal" name="modifiedBy">
+    <Comment>Account name of the user who last modified each record</Comment>
+    <AutoEnter allowEditing="False" value="ModificationAccountName" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="True"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="True"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+  <Field id="10" dataType="TimeStamp" fieldType="Normal" name="observedAt">
+    <Comment/>
+    <AutoEnter allowEditing="True" constant="False" furigana="False" lookup="False" calculation="False">
+      <ConstantData/>
+    </AutoEnter>
+    <Validation messageCalc="False" message="False" maxLength="False" valuelist="False" calculation="False" alwaysValidateCalculation="False" type="OnlyDuringDataEntry">
+      <NotEmpty value="False"/>
+      <Unique value="False"/>
+      <Existing value="False"/>
+      <StrictValidation value="False"/>
+    </Validation>
+    <Storage autoIndex="True" index="None" indexLanguage="Dutch" global="False" maxRepetition="1"/>
+    <Annotation>
+      <Text/>
+    </Annotation>
+    <DisplayNames enable="False"/>
+  </Field>
+</fmxmlsnippet>

@@ -2,6 +2,14 @@
 
 Keep work within this project. Scope is native FileMaker → Exact Online NL customer sync. Follow the [FileMaker flow](filemaker/README.md) and its integrity and recovery rules.
 
+## Solution references
+
+This project does not use Push Context. Use the user's supplied FileMaker XML
+exports and explicitly confirmed table-occurrence names to bind fields and
+scripts. Keep safe schema reference exports under `filemaker/schema/`. Do not
+require CONTEXT.json or ask the user to run Push Context. Leave genuinely unknown
+references marked for direct manual selection; do not invent IDs.
+
 Start with the [project file index](README.md#project-files). For authorization work, use the [OAuth implementation status and flow](filemaker/Exact%20Online%20OAuth%20authorization%20flow.md#implementation-status), [FileMaker script index](filemaker/scripts/INDEX.md), and [FileMaker acceptance tests](filemaker/tests/TEST_CASES.md).
 
 ## Documentation
