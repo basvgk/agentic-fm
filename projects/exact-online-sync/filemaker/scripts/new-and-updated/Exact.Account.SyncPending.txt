@@ -1,0 +1,142 @@
+// Insert Text [ Target: $README ; “Exact.Account.SyncPending
+PURPOSE:
+	Server entry point: find due customers and call the same one-record sync serially.
+Requires:
+	FileMakerToUnixMs, ExactAccountHash, Error.Safe and the installed error framework/OAuth workers.
+	Layout and child script are selected. Run one batch at a time; no overlapping schedules.
+Context:
+	Server schedule/PSOS session. Select a dedicated layout based on T02_KLANTEN.
+	Call chain: SyncPending > Sync > Exact.API.Request > OAuth workers.
+	The shared API worker checks and writes $$EXACT.API.LIMITS before/after each REST attempt.
+	An exhausted limit returns immediately; no script waits or pauses.
+	Parameters (JSON via Param.Make):
+			- Required: none. Optional: none. Sync reads the provided payment/VAT global fields directly.
+
+	Example:
+			{}
+
+	Result (JSON via Response.Make):
+			- schemaVersion (number): 1; ok (boolean): batch-level success, not success of every customer.
+			- error (object): batch-level error only; individual customer errors stay in their own logs.
+			- data.outcome (\"complete\" | \"limited\" | \"failed\"): finished all selected records, quota stop, or batch error.
+			- data.processed (number): verified customers.
+			- data.locked (number): busy records skipped for a later invocation.
+			- data.failed (number): failed child calls, including a critical failure that stops the batch.
+			- data.limits (object): the current unencrypted session quota observations.
+
+	Example:
+			{\"schemaVersion\":1,\"ok\":true,\"data\":{\"outcome\":\"complete\",\"processed\":0,
+			 \"locked\":0,\"failed\":0,\"limits\":{}},\"error\":{}}
+Errors:
+	Returned in error.code when ok=false; these stop the batch.
+	- LAYOUT_FAILED: Could not open the selected KLANTEN layout.
+	- FIND_FAILED: Could not find due customers; native 401 (no records) is a normal complete result.
+	- NAVIGATION_FAILED: Could not navigate to the first or next due customer.
+	- SYNC.BLOCKED: Shared authentication/connection/configuration failure, or sync-result persistence failed.
+
+Notes:
+	Payment/VAT global fields must contain their intended values in this Server session. No automatic retry, sleep, schedule creation or overlapping runs.
+	Continues after locks and ordinary record errors. Stops on quota, critical child failures or parent errors.
+	complete with failed>0 is a successful traversal with individual failures; it is not an all-record success.
+	limited is an expected quota stop and returns ok=true unless a separate batch error occurred.
+	The child logs its own error. Only a critical child failure creates the parent SYNC.BLOCKED error.
+	Critical: unavailable auth/token, HTTP 401/403/502/503/504, uncertain transport, shared configuration/context, or save/commit failure.
+	Ordinary: invalid Code/Name, duplicate lookup, verification mismatch or other record-specific failure.
+	Quota is handled separately through the shared limits object and returns limited, not SYNC.BLOCKED.
+	$$EXACT.API.LIMITS belongs to this Server session and is returned for reporting.
+History:
+	BGK 2026-12-11 - Account writes, verification and session quota handling; static validation only.” ]
+
+Allow User Abort [ Off ]
+Set Error Capture [ On ]
+Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $r ; Value: Trace.Init ]
+Set Variable [ $data ; Value: "" ]
+Set Variable [ $context ; Value: "{}" ]
+Set Variable [ $safeParameter ; Value: "" ]
+Set Variable [ $safeChildResponseData ; Value: "" ]
+Set Variable [ $processed ; Value: 0 ]
+Set Variable [ $locked ; Value: 0 ]
+Set Variable [ $failed ; Value: 0 ]
+Set Variable [ $outcome ; Value: "failed" ]
+Loop
+
+    // # MARK: Configure the server session
+    # Select the direct KLANTEN layout and child. Sync reads the existing payment/VAT global fields without changing them.
+    Go to Layout [ "T02a_Klanten | TABLE" ]
+    If [ FMError.Set ]
+        Set Variable [ $r ; Value: Error.Safe ( "LAYOUT_FAILED" ; "Could not open the KLANTEN sync layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+
+    // # MARK: Find due customers
+    # Find only tag_exact_outOfSync=1; there is no separate eligibility field.
+    Enter Find Mode [ Pause: Off ]
+    Set Field [ T02_KLANTEN::tag_exact_outOfSync ; 1 ]
+    Perform Find
+    If [ FMError.Set ]
+        If [ FMError.GetCode = 401 ]
+            Set Variable [ $r ; Value: FMError.Clear ]
+            Set Variable [ $outcome ; Value: "complete" ]
+        Else
+            Set Variable [ $r ; Value: Error.Safe ( "FIND_FAILED" ; "Could not find due customers." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        End If
+        Exit Loop If [ True ]
+    End If
+    Go to Record/Request/Page [ First ; With dialog: Off ]
+    If [ FMError.Set ]
+        Set Variable [ $r ; Value: Error.Safe ( "NAVIGATION_FAILED" ; "Could not navigate to the first due customer." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+
+    // # MARK: Sync serially until complete or blocked
+    # The API worker checks quota before every request, including verification and authentication recovery.
+    Loop
+        If [ Case ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; JSONGetElement ( $$EXACT.API.LIMITS ; "operatorPause" ) or JSONGetElement ( $$EXACT.API.LIMITS ; "blockedUntil" ) > FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ; False ) ]
+            Set Variable [ $outcome ; Value: "limited" ]
+            Exit Loop If [ True ]
+        End If
+        Perform Script [ "Exact.Account.Sync" ; Parameter: Param.Make ( "{}" ) ]
+        Set Variable [ $r ; Value: Response.Capture ]
+        If [ not Response.IsOK ]
+            # Count the failed record. Stop for shared/systemic failures; continue for ordinary record errors.
+            Set Variable [ $failed ; Value: $failed + 1 ]
+            If [ Let ( [
+	~recordCode = Response.GetErrorCode ;
+	~apiCode = JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ;
+	~httpStatus = JSONGetElement ( Response.GetError ; "context.httpStatus" )
+] ;
+	not IsEmpty ( FilterValues ( "CONFIGURATION_REQUIRED¶WRONG_CONTEXT¶SAVE_FAILED¶COMMIT_FAILED" ; ~recordCode ) )
+	or not IsEmpty ( FilterValues ( "AUTH.TOKEN_FAILED¶AUTHORIZATION_REQUIRED¶TOKEN_RESULT_INVALID¶HTTP_UNCERTAIN" ; ~apiCode ) )
+	or not IsEmpty ( FilterValues ( "401¶403¶502¶503¶504" ; GetAsText ( ~httpStatus ) ) )
+) ]
+                Set Variable [ $context ; Value: JSONSetElement ( $context ;
+	[ "childErrorCode" ; Response.GetErrorCode ; JSONString ] ;
+	[ "apiErrorCode" ; JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ; JSONString ] ;
+	[ "httpStatus" ; GetAsNumber ( JSONGetElement ( Response.GetError ; "context.httpStatus" ) ) ; JSONNumber ]
+) ]
+                Set Variable [ $r ; Value: Error.Safe ( "SYNC.BLOCKED" ; "Sync cannot continue after a shared authentication, connection, configuration or persistence failure." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+        End If
+        Set Variable [ $processed ; Value: $processed + ( JSONGetElement ( Response.GetData ; "outcome" ) = "synced" ) ]
+        Set Variable [ $locked ; Value: $locked + ( JSONGetElement ( Response.GetData ; "outcome" ) = "locked" ) ]
+        Exit Loop If [ Get ( RecordNumber ) = Get ( FoundCount ) ]
+        Go to Record/Request/Page [ Next ; Exit after last: On ; With dialog: Off ]
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: Error.Safe ( "NAVIGATION_FAILED" ; "Could not navigate to the required due customer." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+    End Loop
+    Exit Loop If [ not IsEmpty ( Error.Get ) or $outcome = "limited" ]
+    Set Variable [ $outcome ; Value: "complete" ]
+    Exit Loop If [ True ]
+End Loop
+Set Variable [ $data ; Value: JSONSetElement ( "{}" ; [ "outcome" ; $outcome ; JSONString ] ; [ "processed" ; $processed ; JSONNumber ] ; [ "locked" ; $locked ; JSONNumber ] ; [ "failed" ; $failed ; JSONNumber ] ; [ "limits" ; If ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; $$EXACT.API.LIMITS ; "{}" ) ; JSONObject ] ) ]
+
+// # MARK: Cleanup and return
+# The child releases its own record lock. Include locked customers in the batch summary.
+If [ not IsEmpty ( Error.Get ) ]
+    Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
+End If
+Exit Script [ Text Result: Response.Make ( $data ) ]

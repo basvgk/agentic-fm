@@ -1,24 +1,22 @@
 # FileMaker sync flow
 
-OAuth/cache scripts and the HTTP authentication-recovery draft are ready for review and binding. Shared quota persistence and customer sync remain in design. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [FileMaker script index](scripts/INDEX.md) · [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv) · [FileMaker acceptance tests](tests/TEST_CASES.md)
+OAuth/cache scripts, the HTTP quota gate and two account-sync scripts are ready for review and binding. Existing Exact accounts are linked to KLANTEN, as confirmed by the user. Installation and account-write execution remain pending. Use the existing CRM and the native FileMaker HTTP, cURL and JSON functions. [FileMaker script index](scripts/INDEX.md) · [Exact commands and response rules](../docs/EXACT_API.md) · [Field mapping](../mapping/accounts.csv) · [FileMaker acceptance tests](tests/TEST_CASES.md)
 
 ## Authorize and call Exact
 
 See the [OAuth authorization flow](Exact%20Online%20OAuth%20authorization%20flow.md) for the production callback, shared dispatcher, credential storage and implementation placeholders.
 
 1. Route Exact REST through `Exact.API.Request`. Its draft validates the fixed HTTPS destination,
-   method/path/query/body and calls the token worker in the same session. Shared division
-   pause persistence remains a prerequisite for scheduled/customer-write rollout.
-   The one-time manual fetch uses its own checkpoint pause and runs alone; see its
-   [quota scope](scripts/REPLACE_INSTRUCTIONS.md#quota-scope-for-this-one-time-manual-fetch).
+   method/path/query/body, enforces session quotas and calls the token worker in the
+   same session. All integration jobs run serially. ExactSync.FetchAccounts is retired.
 2. EnsureToken reads the encrypted session cache first. Only missing/invalid data or a rejected API
    token loads the package directly from the Users record. Missing/invalid saved data requires
    manual authorization. A newly issued pair overwrites the old data without validating the old JSON.
-3. Before saved `refreshNotBefore`, or otherwise `obtained_at + 570`, reuse an unexpired access token.
+3. Before saved `refreshNotBefore`, or otherwise `obtained_at + 570000`, reuse an unexpired access token.
    At/after the deadline refresh automatically. Local expiry or a rejected API token bypasses the nominal 570-second threshold, but never an explicit saved early-refresh deadline. Token exchanges must not overlap; there is no marker
    or explicit refresh lock. See the [cache/recovery design](Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery).
 4. On early refresh (HTTP 400), retain the pair and persist Retry-After as a deadline. Without a valid
-   header retain a future override, otherwise use Max(expires_at, receipt + 60). Never reuse an API-rejected
+   header retain a future override, otherwise use Max(expires_at, receipt + 60000). Never reuse an API-rejected
    token, even if its local expiry is in the future. New pairs clear the previous override.
 5. On the observed API 401 signature, reload/recover once and retry once. Definitive token rejection
    returns an actionable manual-authorization message. Temporary service failures/early refresh are
@@ -26,23 +24,51 @@ See the [OAuth authorization flow](Exact%20Online%20OAuth%20authorization%20flow
 6. Successful ensure data is plaintext `{ "accessToken": "..." }`. Parents must hash sensitive
    parameter/result values before Error.Safe. Record and session-cache packages remain encrypted.
 
+For a confirmed HTTP 204, FileMaker native error 10 is an expected empty-response
+condition. The API worker accepts that exact pair and returns HTTP 204 to the
+account script; it does not refresh, replay the write or report HTTP_UNCERTAIN.
+All other unexplained native errors keep their previous classification. The
+account script must still GET and verify the stored values before saving OK/hash/time.
+[Claris Insert from URL notes](https://help.claris.com/en/pro-help/content/insert-from-url.html)
+explain that native error 10 can occur when the expected response has no content.
+
 ## Sync one customer
 
-Run the account scripts from table occurrence `T02_KLANTEN` and use `T02_KLANTEN::id` as the permanent CRM key. Require `T02_KLANTEN::exact_sync_actief = 1` before any Exact request for the customer. Exclude old-administration records. Validate the code, mandatory Name and configuration locally. Send only the mapped CRM values to division `2611356`. Code changes, DELETE, writing Exact master data back to CRM, webhooks, middleware and new framework layers are outside scope.
+Run the account scripts from table occurrence `T02_KLANTEN` and use `T02_KLANTEN::id` as the permanent CRM key. The parent selects work with `tag_exact_outOfSync=1`. The child does not check the tag: it locks and sends every record the caller supplies. Validate the code, mandatory Name and configuration locally. Send only the mapped CRM values to division `2611356`. Code changes, DELETE, writing Exact master data back to CRM, webhooks, middleware and new framework layers are outside scope.
 
-Process pending verification first and stop on other blocked records. For an ordinary write, take one immutable snapshot of the mapped values, calculate its fingerprint once, and use that snapshot for the request and verification. Skip an already linked record if its snapshot matches the verified hash.
+`Exact.Account.Sync` takes one native record lock with Open Record/Request before reading the payload
+values or sending any API request. The parent alone filters on the tag. It holds that lock through
+lookup, write, readback and the final commit; there are no intermediate commits.
+Native error 301 returns `ok=true, data.outcome="locked"` without an API call,
+field change or error log. The batch counts it and continues. Other lock failures
+are actual errors. Caller edits must be committed before entering this script.
 
-| Record state | Next action |
+Selection belongs entirely to `Exact.Account.SyncPending`: it finds
+`tag_exact_outOfSync=1`. `Exact.Account.Sync` does not test the tag or an eligibility
+field and has no force/skip option. After acquiring the lock it reads the current
+customer values, builds one payload, calculates its hash once, and sends PUT or
+lookup-before-POST. Verify the POST response directly; only PUT needs a verification GET.
+
+| Record state | Requests and action |
 |---|---|
-| Confirmed Exact GUID | PUT to that GUID, then GET it to verify. Skip the code lookup. Failed writes and lookups cannot trigger create. |
-| No GUID, exactly one valid code match | Read `d[0].ID` from the complete all-Accounts lookup. Save the GUID in `exact_UUID` after verifying the normalized code and customer identity in the target division. Update by GUID and verify the PUT by GET. |
-| No GUID, definitive zero matches | Commit a create-in-progress guard before sending POST once. Stop if that commit fails. Save the returned candidate GUID before GET verification. A code availability check and POST are separate operations, so another writer can still take the code. |
-| Multiple code matches | A code lookup must resolve to exactly one Exact account to link an existing customer. Record the multiple-match error in `Exact_SyncIssue` on the originating `T02_KLANTEN` record. Stop processing that record before any link, POST or PUT. |
-| Inconclusive lookup or identity mismatch | Block the record. |
+| Existing UUID | PUT to the trusted link, then GET verification. No preliminary identity GET. |
+| No UUID, one code match | Fresh all-Accounts lookup supplies UUID; PUT, then GET verification. A changed Name is allowed; do not require the old Exact Name to equal the new CRM Name. |
+| No UUID, complete zero matches | Fresh code lookup permits one POST; verify its returned account directly, without another GET. Lookup and POST cannot reserve the code against another Exact writer. |
+| Duplicate/incomplete/failed code lookup | No POST/PUT; save FAILED and log the actual error. |
+| CHECK_CREATE saved from a previous attempt | No API request; reconcile the previous creation before changing this status and retrying. |
 
-On readback, verify GUID, code, all mapped values and `Status: "C"` on create. Update sync metadata only. Calculate both fingerprints with [ExactAccountHash](#hash-and-change-detection), then commit the verified fingerprint, GUID and timestamp and clear the issue. An intervening CRM edit leaves the record due. The tag compares local values with the last verified state; it cannot detect a later direct Exact edit without another GET. Globals remain part of payload verification but are excluded from change detection.
+The returned POST account or PUT verification GET validates identity, customer hash, mapped financial values and IsSales,
+plus Status C for create. The five customer values are not compared again field
+by field. Only a verified write updates exact_hash and exact_lastSync. A confirmed
+POST candidate UUID can be saved on failed verification together with CHECK_CREATE;
+that status blocks any further write until reviewed. Mapped CRM values are never
+replaced by Exact data. The tag cannot detect later direct Exact edits without a GET.
 
 ## Initial sync of approximately 36,000 customers
+
+Historical design: the existing accounts are now linked. **ExactSync.FetchAccounts
+is retired and must not be used.** The current account scripts do not depend on
+the inventory worker. The design below is retained for reference.
 
 Decision, 10 December 2026: the user estimates 36,000 FileMaker customers and a
 slightly larger Exact account population of the same order. Fetch the complete
@@ -79,14 +105,9 @@ division, composite key, separate rowVersion or stored customerHash field. Read
 Timestamp from accountJSON and calculate the hash through ExactAccountHash when
 comparing. The administration stays fixed in the existing API configuration.
 
-The [ExactSync.FetchAccounts draft](scripts/REPLACE_INSTRUCTIONS.md#fetch-the-one-time-inventory-into-exactsync)
-reads a bounded number of pages per call. It returns a small progress object
-and also retains it in `$$EXACT.INITIAL.STATE` for repeated calls in the same Pro
-session. The object contains the next query, complete flag, watermark, cache
-count and quota pause. A caller that needs cross-session/Server resumption must
-save and pass that object explicitly; the worker creates no progress field.
-Counts belong in the result report. Keep shared quota enforcement and single-run
-operation, and per-customer pending/error state in the proposed `Exact_SyncIssue`.
+The retired `ExactSync.FetchAccounts` implementation is retained unchanged as
+historical source. Its checkpoint and staging flow are not part of the current
+account-write implementation.
 
 Start with an empty helper table and reset progress **once before the first
 inventory request**. Resume keeps both the table and progress. A deliberate full
@@ -189,11 +210,35 @@ No permanent mirror or deletion-feed implementation is part of this setup.
 
 | Condition | Action |
 |---|---|
-| Quota exhausted | Stop the batch immediately and save the [next allowed time or operator pause](../docs/EXACT_API.md#quota) in shared division state. Skip further requests, including quota probes, in this run. Manual and scheduled runs honor the pause before checking the token. |
-| Successful write with deferred verification | Save the operation, GUID, expected code and original fingerprint. Resume with GET by that GUID. Compare to the saved snapshot fingerprint and check create status when applicable. Finalize on a match or block on a mismatch. |
-| POST outcome uncertain, GUID missing, candidate save failed, crash, or code differs | Retain the committed create guard and record the candidate GUID and expected/actual codes when available. Check the candidate, existing account, expected code and customer identity. Clear the block after confirmed sync or controlled manual resolution, including review of a definitive no-create error. Only the user decides on corrections or deletion in Exact. Never repeat the POST automatically. |
-| PUT outcome uncertain | GET the same GUID before another PUT. Finalize if the stored values match the transmitted snapshot. Otherwise retain the verified hash and report the discrepancy. |
-| Failed lookup/readback or failed FileMaker commit | Preserve the last verified state and record the operation, HTTP status or native error, and safe reason. Keep any guard or pending verification and recheck Exact before recording success. |
+| Another session holds the customer lock (301) | Send no API request. Leave the record unchanged, count it as locked and continue the batch. The next scheduled find includes it again if still due. |
+| Quota exhausted | The API worker stops before another request. End the batch; its limits remain Unix milliseconds in the session global. |
+| PUT/readback fails | Keep the verified hash/time unchanged, save FAILED and log the error. A later run sends the current CRM payload again to the existing UUID. There is no stored payload/replay state. |
+| Handled uncertain POST or failed create readback | Save CHECK_CREATE and a known candidate UUID if available. Reconcile Exact before changing the status. Do not automatically create again. |
+| Final FileMaker write/commit fails | Revert local metadata/status changes and release the lock; log the failure. No new status can be promised when its save failed. Reconcile any Exact write before retrying. |
+| Process crashes after POST before final commit | The lock-held design has no durable pre-POST guard. Inspect Exact before restarting that customer; a result cannot survive a commit that never happened. |
+
+### Which errors stop the batch?
+
+| Failure | Batch action |
+|---|---|
+| Native record lock 301 | Count locked and continue; no API call or parent error. |
+| Customer-specific validation, duplicate code, reconciliation or verification error | Count failed and continue; the child owns the record error/log. |
+| OAuth/token unavailable or unusable | Stop immediately with parent error SYNC.BLOCKED. No further record or API call. |
+| Unconfirmed transport, HTTP 401/403 or gateway/service HTTP 502/503/504 | Stop with SYNC.BLOCKED; do not repeat it for the remaining records. |
+| Missing shared configuration, wrong execution context, or inability to save/commit sync results | Stop with SYNC.BLOCKED to avoid repeating the same problem or making further untracked writes. |
+| Quota exhausted | Stop as limited; this remains an expected outcome, not SYNC.BLOCKED. |
+| Parent layout/find/navigation error | Stop with its own parent error code. |
+
+The account worker preserves the final HTTP status in error.context.httpStatus
+and the API worker's stable code in error.context.childErrorCode. The parent
+classifies those fields once per failed child call. AUTH.TOKEN_FAILED covers
+failure anywhere below EnsureToken, including an expired token that cannot be
+refreshed; AUTHORIZATION_REQUIRED and TOKEN_RESULT_INVALID are also critical.
+Classification uses codes/status, never localized message text. HTTP 500 is not
+blanket-classified as a global service failure because Exact uses it for customer
+validation errors; see the [observed API behavior](../docs/EXACT_API.md#rest-commands).
+The parent records the child/API code and status in its own SYNC.BLOCKED context.
+The saved exact_lastSyncResult field remains the same minimal text status.
 
 ## Script and state contracts
 
@@ -206,12 +251,12 @@ No permanent mirror or deletion-feed implementation is part of this setup.
 | `Exact.OAuth.ExchangeCode` | Validate and consume the callback state and exchange the initial code. |
 | `Exact.OAuth.TokenRequest` | Shared token endpoint request, HTTP classification and direct record save. |
 | `Exact.API.Request` | Accept method, relative path, query object and optional body. Validate inputs and destination. Use native Insert from URL/cURL. Private HTTP result has numeric `httpStatus` or null, `body` as JSON/text/null, relevant `headers` as text, and a safe `transportError` that preserves any known final status. Capture Reason, Retry-After and all quota headers case insensitively. The caller validates the exact status and JSON shape for the command and rejects unexpected responses. |
-| `Exact.Account.Sync` | Sync one CRM record by permanent key using the flow above. Initial mode may supply validated staging evidence and defer readback with committed pending state; reuse the same validation, write and recovery logic. |
-| `ExactSync.FetchAccounts` | Field/TO-bound inventory worker; select the existing API script and enable its one request-binding flag; reads maxPages pages, upserts ExactSync and returns a replay-safe checkpoint. See the [block guide](scripts/REPLACE_INSTRUCTIONS.md#fetch-the-one-time-inventory-into-exactsync). |
+| `Exact.Account.Sync` | Current committed T02_KLANTEN record selected by the caller; no tag check. No navigation. One record lock through HTTP; individual GET verification; final commit saves metadata and a plain-text status. |
+| `ExactSync.FetchAccounts` | Retired historical script; do not install or run. Not a dependency of customer sync. |
 | `Exact.Account.InitialSync` | Proposed coordinator for one complete paged inventory, local classification and resumable initial write groups. Reuse Exact.API.Request and Exact.Account.Sync; do not create a second write implementation. |
-| `Exact.Account.SyncPending` | Add when scheduling is needed. Find `tag_exact_outOfSync = 1`, apply eligibility and blocking checks, and use the same single-record routine serially. Reuse server locking and scheduling or use one small durable lock shared by manual and scheduled runs. |
+| `Exact.Account.SyncPending` | Server-only entry: use existing payment/VAT global fields, find tag=1 records, invoke Sync serially. Return processed/locked/failed counts and quota; continue after ordinary record errors, stop on critical child errors, batch-level errors or exhausted quota. No schedule is created. |
 
-See the [OAuth call diagram](Exact%20Online%20OAuth%20authorization%20flow.md#script-calls). Customer sync scripts remain in design. Reuse the existing callback entry point and suitable calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
+See the [OAuth call diagram](Exact%20Online%20OAuth%20authorization%20flow.md#script-calls). The single-record and Server batch drafts are available in the index; staged/grouped coordination remains design only. Reuse the existing callback entry point and suitable calculations and validation. Share the payload calculation if needed to keep request construction and fingerprinting consistent.
 
 The private `headers` keys are `wwwAuthenticate`, `reason`, `retryAfter`, `rateLimitLimit`, `rateLimitRemaining`, `rateLimitReset`, `rateLimitMinutelyLimit`, `rateLimitMinutelyRemaining` and `rateLimitMinutelyReset`. An empty header value means absent. An empty `transportError` means the exchange completed. A complete zero-match lookup has `httpStatus` 200 and `body` equal to `{"d":[]}`.
 
@@ -219,14 +264,48 @@ Use `Param.Make`, `Response.Capture`, `Response.Make` and immediate native error
 
 | FileMaker field | Type and purpose |
 |---|---|
-| `exact_sync_actief` | Approved Number field. Create and populate before sync, with `1` eligible and `0` or empty excluded. |
-| `exact_UUID` | Existing normal Text field, supplied field ID 116. Exact account/customer UUID; never the ledger UUID. It can hold a verified link before the first successful write; an unverified POST candidate must remain distinguishable in recovery state. |
+| `exact_UUID` | Existing normal Text field, supplied field ID 116. Exact account UUID; never the ledger UUID. A CHECK_CREATE status means a returned candidate still needs review. |
 | `exact_hash` | Existing normal Text field, supplied field ID 117. Lowercase SHA-256 hex of the last successfully verified customer snapshot. Written by sync only after GET verification; no auto-enter calculation. |
 | `exact_lastSync` | Existing normal Timestamp field, supplied field ID 118. Host timestamp of the last successfully verified sync; save together with exact_hash. Failures leave the previous successful timestamp unchanged. |
-| `Exact_SyncIssue` | Proposed Text field for concise errors, create guards, candidates and deferred verification. |
-| `tag_exact_outOfSync` | Existing Number calculation, supplied field ID 119. Replace its TODO with the [calculation](calculations/tag_exact_outOfSync.calc). Returns 1 when exact_UUID or exact_hash is empty, or the current five-field hash differs; 0 otherwise. Eligibility and blocking are separate checks. Can be stored if all five source fields support storage and are in the same base table. |
+| `exact_lastSyncResult` | Normal Text field storing only OK, FAILED or CHECK_CREATE. See the exact contract below; no JSON, result wrapper or pending object. |
+| `tag_exact_outOfSync` | Existing Number calculation, supplied field ID 119. Replace its TODO with the [calculation](calculations/tag_exact_outOfSync.calc). Returns 1 when exact_UUID or exact_hash is empty, or the current five-field hash differs; 0 otherwise. CHECK_CREATE is a separate manual-review guard, not a work-selection field. Can be stored if all five source fields support storage and are in the same base table. |
 
 Keep the existing CRM customer code field as the sole code field.
+
+## exact_lastSyncResult values
+
+`T02_KLANTEN::exact_lastSyncResult` is **plain Text**, not JSON. Its entire content
+is one of these values, with no additional payload:
+
+| Stored text | Meaning | Next action |
+|---|---|---|
+| *(empty)* | No outcome has been saved yet. | Use the due tag to select work. |
+| `OK` | The write and GET verification completed and FileMaker committed the result. | No action unless the tag becomes due again. |
+| `FAILED` | An attempted sync failed. Verified hash/time remain unchanged. | Inspect the existing framework error log. A due record can be retried on a later run. |
+| `CHECK_CREATE` | A POST may have succeeded but its outcome/readback was not verified. | Review Exact and the candidate UUID/error log. Resolve the link, then change the status before retrying. The script blocks writes while this value remains. |
+
+A locked record keeps its **previous** saved value; locking is a
+transient returned outcome, not a stored status. A failed result save also leaves
+the previous value. Therefore the field describes the last outcome that could be
+saved; it is not a history or a claim that the latest batch visited that customer.
+No error message, customer payload, hash snapshot, timestamp or recovery JSON is
+stored in this field. Detailed errors belong to the existing error framework.
+
+The script's **returned value remains the framework JSON envelope**. It is not
+stored in this Text field. For example, an occupied record returns:
+
+```json
+{"schemaVersion":1,"ok":true,"data":{"outcome":"locked"},"error":{}}
+```
+
+Returned `data.outcome` is synced, locked or failed. The server batch
+reports `data.locked` and `data.failed` separately and continues after locked or
+failed records. Child errors retain their own error.code and log; the parent does
+not create a second error for each failed record. A normal traversal returns
+`ok=true, data.outcome="complete"` even when failed>0. This means all selected
+records were visited, not that every customer synchronized. A quota stop returns
+`ok=true, data.outcome="limited"`. A critical child failure or a parent layout/find/navigation failure
+returns ok=false; the final Error.Get check applies to those batch-level errors.
 
 ## Hash and change detection
 
@@ -236,24 +315,66 @@ The 10 December 2026 field export replaces the preliminary metadata names with t
 
 The [complete CF source](custom-functions/ExactAccountHash.fmfn) is ready to create manually in Manage Custom Functions. Create the five parameters in exactly that order and paste the complete calculation including its explanatory comment. It has no other CF dependencies. Installation and FileMaker execution are pending. A custom-function clipboard XML export must be captured from FileMaker after installation; its proprietary wrapper has not been inferred or fabricated.
 
-The CF constructs a JSON array with five explicitly typed strings in this order: Code, Name, AddressLine1, Postcode, City. JSON preserves empty positions and escapes quotes, returns and delimiters. It then returns `Lower ( HexEncode ( CryptDigest ( canonical ; "SHA256" ) ) )`, exactly 64 hexadecimal characters. Preserve case, whitespace, accents and significant leading zeroes; never convert Code to a number. The array contains no globals, UUIDs, timestamp, eligibility flag, tag, IsSales or Status. Changes to this contract require recalculating the verified hashes through sync, never blindly replacing them with current CRM hashes. [Claris CryptDigest](https://help.claris.com/en/pro-help/content/cryptdigest.html) · [JSONSetElement](https://help.claris.com/en/pro-help/content/jsonsetelement.html)
+The CF constructs a JSON array with five explicitly typed strings in this order: Code, Name, AddressLine1, Postcode, City. JSON preserves empty positions and escapes quotes, returns and delimiters. It then returns `Lower ( HexEncode ( CryptDigest ( canonical ; "SHA256" ) ) )`, exactly 64 hexadecimal characters. Apply `Trim ( GetAsText ( value ) )` to all five values before building the array. Preserve case, internal spaces, accents and significant leading zeroes; never convert Code to a number. The request trims these same five customer values and the payment/VAT codes; readback uses the same normalization. The array contains no globals, UUIDs, timestamp, tag, IsSales or Status. After updating the CF, customers whose old hashes included surrounding spaces may become due once. Recalculate their verified hashes through sync; never blindly replace them with current CRM hashes. [Claris CryptDigest](https://help.claris.com/en/pro-help/content/cryptdigest.html) · [JSONSetElement](https://help.claris.com/en/pro-help/content/jsonsetelement.html)
 
-Use the prepared calculations in this order when implementing `Exact.Account.Sync`:
+The [single-account script](scripts/new-and-updated/Exact.Account.Sync.txt) freezes
+the mapped payload and its ExactAccountHash before HTTP. It verifies readback
+property types, normalized Code, hash, financial defaults and sales flag (and
+Status C for create). Only matching returned account data commits the verified hash/lastSync and OK status. The record
+lock prevents another session from changing CRM values during these requests.
 
-1. Freeze the five customer values using [account-snapshot.calc](calculations/account-snapshot.calc) as the value of `$accountSnapshot`. Validate mandatory Code and Name. Freeze the three financial settings separately in the same operation. Construct POST/PUT from these frozen values; retain Code for identity checks even though PUT omits it.
-2. Set `$hashInput` to `$accountSnapshot` and use [account-hash.calc](calculations/account-hash.calc) as the value of `$snapshotHash`. Empty means invalid input and must block the operation. For ordinary sync, an unchanged linked record can be skipped. An explicit resync after a global change must bypass this hash skip; no automatic configuration-change trigger is planned.
-3. After the write, GET the account. Validate the response shape, UUID, code and every mapped property, including the globals and IsSales, and Status on create. Apply the [API normalization rules](../docs/EXACT_API.md#customer-bodies-and-readback): strip only leading space padding from returned Code; an explicitly present null in an optional address field becomes an empty string. Missing properties, wrong types, empty mandatory values and an unexpected code fail verification. Preserve other text exactly.
-4. Put the normalized readback object into `$hashInput`, keeping the original `$accountSnapshot` and `$snapshotHash` unchanged. Apply the same account-hash calculation to obtain `$readbackHash`. Require a non-empty result and `Exact ( $snapshotHash ; $readbackHash )`. The CF does not validate JSON response shapes or replace full payload verification.
-5. Only after all verification succeeds, save `$readbackHash` in `exact_hash`, the verified account UUID in `exact_UUID` and `Get ( CurrentHostTimestamp )` in `exact_lastSync`, and commit successfully. Capture failures through the existing error framework and preserve recovery state. Never recalculate the hash from live CRM fields at this point: they may have changed during the request.
+For `tag_exact_outOfSync`, replace `//TODO` in Manage Database with [tag_exact_outOfSync.calc](calculations/tag_exact_outOfSync.calc). Select result type Number. The unqualified field references bind to the same customer table as the supplied calculation context `T09b5_Subopdrachten_Opdrachten_KLANTEN`. The sync scripts retain the earlier agreed `T02_KLANTEN` context; confirm both TOs reference that same base table. The calculation does not use globals, variables or related fields. Keep storage enabled only if the underlying `exact_` source calculations also permit it. This tag is the only work-selection criterion.
 
-For `tag_exact_outOfSync`, replace `//TODO` in Manage Database with [tag_exact_outOfSync.calc](calculations/tag_exact_outOfSync.calc). Select result type Number. The unqualified field references bind to the same customer table as the supplied calculation context `T09b5_Subopdrachten_Opdrachten_KLANTEN`. The sync scripts retain the earlier agreed `T02_KLANTEN` context; confirm both TOs reference that same base table. The calculation does not use globals, variables or related fields. Keep storage enabled only if the underlying `exact_` source calculations also permit it. An excluded customer can still have tag 1; the sync eligibility check prevents processing it.
+Changing only a global leaves the tag unchanged. A financial-default change alone does not select new work; deliberate resync handling is outside the tag-only batch. Read payment/VAT from the provided global fields without overwriting them. Their intended values must be available in each execution session, including Server; Sync rejects missing values before HTTP. The ledger mapping uses the already tested fixed UUID, not the exported ledger account number.
 
-Changing only a global leaves the tag unchanged. Run an explicit resync of the affected eligible customers after a financial-default change, with unchanged-hash skipping bypassed. Initialize payment/VAT globals explicitly in each sync session, including Server; do not rely on values entered in a FileMaker Pro session. The ledger mapping uses the already tested fixed UUID, not the exported ledger account number.
+For customer sync, use supplied field/script exports and confirmed TO names; do
+not request Push Context. The user confirmed exact_lastSyncResult as the KLANTEN
+plain-text status field and the existing payment/VAT global fields as the source
+of financial codes. Those references are direct. Select the remaining API/child
+script and Server layout targets in the [installation guide](scripts/REPLACE_INSTRUCTIONS.md#install-account-writes-and-the-server-batch).
+Verify ID-0 bindings when pasting; the new field's numeric ID was not supplied.
+Live-write approval remains required.
 
-For customer sync, use supplied field/script exports and confirmed TO names; do not request Push Context. ExactSync field references are bound from the supplied export. Still needed for customer writes: confirm the customer source field definitions/storage and shared base table; confirm whether `exact_sync_actief` exists; provide the chosen durable field for create guards, pending verification and errors (`Exact_SyncIssue` remains proposed); and confirm how Server initializes the financial globals. Scheduled/write quota bindings and live-write approval remain governed by the implementation order below.
+## Session rate limits
+
+Per user instruction (11 December 2026), `Exact.API.Request` owns one **unencrypted**
+global, `$$EXACT.API.LIMITS`, for division 2611356. Account sync and Server batching
+call that worker; callers do not duplicate parsing. It checks quota
+before token acquisition and each REST attempt, including the 401 replay, and
+captures headers before HTTP/transport classification, including on errors.
+A successful response that uses the final call is still applied locally.
+
+| JSON key | Value |
+|---|---|
+| dailyRemaining / minuteRemaining | Header count as text; empty means not observed. |
+| dailyReset / minuteReset | Numeric **UTC Unix milliseconds**, directly from the reset headers. Minute fallback is receipt + 60000 milliseconds. |
+| blockedUntil | Later exhausted-window deadline in Unix milliseconds; compare with FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ). |
+| operatorPause | True for exhausted daily quota without usable future reset, or unclassified HTTP 429; requires operator review. |
+
+The [Exact quota contract](../docs/EXACT_API.md#quota) owns header meanings and
+fallback policy. Missing headers preserve prior observations. Do not clear the
+global at script start. After a deadline, a later invocation may request again;
+there are no pauses, sleeps, polling requests or quota probes. Inspect reset and blockedUntil values directly as Unix milliseconds.
+After checking the actual quota, an operator may clear the global to release an
+operator pause. New sessions start with unknown quota until their first response.
+
+Globals are **session-scoped**: Pro and each Server/PSOS session do not share this
+object. This is intentionally not a durable or cross-session quota registry. Do
+not overlap integration runs; separate sessions cannot inherit an earlier run's
+deadline. A caller may retain the batch's returned `data.limits` and seed the
+global on its next invocation if required. Encrypted OAuth credentials are unchanged.
+
+[FileMakerToUnixMs](custom-functions/FileMakerToUnixMs.fmfn) converts the current
+FileMaker UTC millisecond clock to Unix milliseconds. Every active script uses
+that CF; no script contains an inline epoch offset.
+OAuth durations supplied in seconds are converted once at the HTTP response
+boundary. See the [OAuth package contract](Exact%20Online%20OAuth%20authorization%20flow.md#credential-record-and-recovery)
+for legacy package compatibility. Sync Accounts' Timestamp is an opaque row
+version: never convert it as a date. XMFN capture/installation and runtime
+verification remain pending.
 
 ## Implementation order
 
-1. **Phase 3 — Authorization and HTTP.** Bind the direct credential targets, app configuration and shared division-pause placeholders. Install Error.Safe and the corrected Error.Get source. Test the updated dispatcher with the existing callback parser for Exact and Gmail, then test exchange, decryption, refresh and denied or expired authorization on FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET through the normal API path.
+1. **Phase 3 — Authorization and HTTP.** Bind the direct credential targets and app configuration. Install FileMakerToUnixMs and the updated quota worker, Error.Safe and the corrected Error.Get source. Test the updated dispatcher with the existing callback parser for Exact and Gmail, then test exchange, decryption, refresh and denied or expired authorization on FileMaker Server. In division `2611356`, run the configured ledger check and an authenticated Accounts GET through the normal API path.
 2. **Phase 4 — Single-record and initial sync.** Run the new read-only Sync Accounts Postman gate, bind the staging schema and first implement the read-only initial classification report. Prove ordinary single-record verification/recovery before approved writes. Then test grouped change visibility before replacing individual readback in initial mode. Confirm the schema and prove verification, conflict recovery and detection of intervening CRM changes. Repeat runs must skip unchanged data, avoid duplicate creation and leave unmapped Exact values intact. Use the [FileMaker acceptance cases](tests/TEST_CASES.md). Save one XML file per script in `scripts/new-and-updated/` and use the [replacement guide](scripts/REPLACE_INSTRUCTIONS.md) after review.
 3. **Phase 5 — Schedule and rollout.** Select the interval using requirements and API limits. Show due and blocked status per customer, and document lock/crash and manual conflict recovery. Pilot a small approved set of existing customers and inspect both systems after each write. Enable new customers and the schedule only after a successful pilot. Disable CSV import after pilot approval. To roll back, disable the schedule, review unresolved issues and resume CSV import deliberately.

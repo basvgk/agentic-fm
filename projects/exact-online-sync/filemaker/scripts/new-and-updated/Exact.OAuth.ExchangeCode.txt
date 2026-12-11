@@ -1,7 +1,7 @@
 // Insert Text [ Target: $README ; “Exact.OAuth.ExchangeCode
 PURPOSE: Complete a fresh browser authorization for ProcessAuthExternal.
 	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+			- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.
 	Context
 			- FileMaker Pro or Server, unless the section below restricts execution.
 	Parameters (JSON)
@@ -16,8 +16,12 @@ PURPOSE: Complete a fresh browser authorization for ProcessAuthExternal.
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"outcome\": \"authorized\" }, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- EXACT_SESSION_REQUIRED: Authorization-code exchange requires the initiating FileMaker Pro session.
+			- INVALID_CALLBACK: Missing code or mismatched pending state.
+			- TOKEN.EXCHANGE_FAILED: Could not complete the Exact authorization code exchange.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History

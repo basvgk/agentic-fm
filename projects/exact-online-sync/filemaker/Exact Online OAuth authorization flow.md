@@ -7,7 +7,7 @@
 | In place and tested | The production redirect URI is `https://genabeek.nl/oauth2callback`. The user verified that Exact returns the code and state through this endpoint, the `fmp://` handoff invokes `ProcessAuthExternal`, and the existing parser sets `$state` and `$code`. The user also confirmed the designated Exact user's access to division `2611356`. Authorization and refresh were exercised separately in Postman. [Postman results](../postman/results/PHASE2_STATUS.md) |
 | In place in the repository | The FileMaker error framework and the exported Gmail callback are available for the script draft. [Error framework](../../../agent/docs/knowledge/error-framework.md) · [Gmail callback export](scripts/existing/0649-processauthexternal.xml) |
 | Agreed design | Keep pending state in the initiating FileMaker session and the encrypted token package on the `exact-online` Users record. The shared worker can run on FileMaker Pro or FileMaker Server. |
-| Ready for review and binding | The OAuth scripts, credential/HTTP helper drafts and shared callback update are available as readable steps and pasteable XML. Bind the dedicated layout, fields, app configuration and HTTP shared-pause check before running them. [Script index](scripts/INDEX.md#new-and-updated-scripts) |
+| Ready for review and binding | The OAuth scripts, credential/HTTP helper drafts and shared callback update are available as readable steps and pasteable XML. Bind the dedicated layout, fields and app configuration, and install FileMakerToUnixMs plus the updated HTTP quota worker before running them. [Script index](scripts/INDEX.md#new-and-updated-scripts) |
 | Pending acceptance tests | Exercise both providers, including denial and replay. Verify cache/persistence, automatic authentication recovery, division-scoped reads and sanitized plaintext script boundaries. [FileMaker authorization and refresh tests](tests/TEST_CASES.md#exactoauthauthorize) |
 
 The flow below describes the target FileMaker behavior. [Exact API contract](../docs/EXACT_API.md#authorization) · [Gmail script reuse](scripts/INDEX.md#reuse-for-exact)
@@ -40,9 +40,10 @@ serialize concurrent refreshes or protect against an interrupted exchange across
   "access_token": "...",
   "refresh_token": "...",
   "token_type": "Bearer",
-  "expires_in": 600,
-  "obtained_at": 1700000000,
-  "expires_at": 1700000600
+  "timeUnit": "unixMilliseconds",
+  "expires_in": 600000,
+  "obtained_at": 1700000000000,
+  "expires_at": 1700000600000
 }
 ```
 
@@ -54,14 +55,24 @@ Pro, the worker displays the userMessage explaining manual authorization; Server
 client caller to present. The worker never starts browser consent automatically.
 
 When due, EnsureToken calls `Exact.OAuth.RefreshToken`. It uses the shared `Exact.OAuth.TokenRequest`
-for one POST and the save. After early refresh it checks whether the existing bearer is still usable. After a successful pair, calculate integer Unix UTC seconds:
-`obtained_at = Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800`, and
+for one POST and the save. After early refresh it checks whether the existing bearer is still usable. After a successful pair, use integer UTC Unix milliseconds:
+`obtained_at = FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) )`, and
 `expires_at = obtained_at + expires_in`. Keep client and server clocks synchronized.
 Encrypt and verify the replacement, update the cache, then write the record in TokenRequest.
 Do not return success until commit succeeds. On save failure, clear the session cache and require
 fresh authorization; never treat an unsaved replacement as ready for API work.
 
-Optional `refreshNotBefore` uses the same Unix-second units. It is updated in the encrypted package
+The saved `expires_in` duration and optional `refreshNotBefore` deadline use the
+same millisecond units. The raw OAuth response still supplies expires_in and
+Retry-After in seconds; TokenRequest converts them once at the response boundary.
+`timeUnit: "unixMilliseconds"` distinguishes the saved package from that response.
+EnsureToken normalizes legacy packages without timeUnit from Unix seconds when
+read, before validation or comparison. The normal token save persists the new
+format; no new authorization is needed solely for the unit change. Packages with
+an unknown timeUnit fail validation. Install EnsureToken, RefreshToken and
+TokenRequest together so their private package/result contracts agree.
+
+The optional refresh deadline It is updated in the encrypted package
 after a confirmed early-refresh rejection and removed when a newly issued pair replaces it.
 Thus timing changes are also persisted, even though no new pair was issued.
 
@@ -106,9 +117,10 @@ the rejected token when Exact defers refresh. After recovery retry the HTTP requ
 authentication rejection ends with manual reauthorization. Never replay a timeout or uncertain write.
 Other endpoint status/body validation remains with the caller.
 
-The HTTP script is a **draft with an explicit False shared-division-pause binding**. Customer sync,
-durable quota pause persistence and batch scheduling are not implemented. Do not enable HTTP calls
-until the shared pause check and quota persistence have been wired by the caller.
+The HTTP worker enforces [session rate limits](README.md#session-rate-limits).
+Account sync and a Server batch are supplied as guarded drafts; installation,
+FileMaker acceptance and scheduling remain pending. The quota global is plaintext
+and session-scoped; encrypted OAuth packages keep their existing format.
 
 ## Sensitive data and logging
 

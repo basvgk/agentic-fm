@@ -6,18 +6,19 @@ Returns: Lowercase SHA-256 hex text, 64 characters.
 Dependencies: Native FileMaker JSONSetElement, GetAsText, CryptDigest,
 HexEncode, Lower. No fields, globals, other custom functions or plug-ins.
 Caller contract: Validate mandatory Code/Name and GET property presence/types.
-Normalize only Exact Code's leading padding and optional explicit nulls to "".
-Preserve significant zeroes, case, whitespace and Unicode in all other text.
+Callers normalize optional explicit nulls to "". Trim surrounding spaces from
+all five values here so payload/readback hashes and the change tag agree.
+Preserve significant zeroes, case, internal spaces and Unicode.
 Globals, account GUID, sync timestamps, Status and IsSales are excluded.
 Validate these separately where required by the sync contract.
 */
 Let ( [
 	~canonical = JSONSetElement ( "[]" ;
-		[ "[0]" ; GetAsText ( codeExact ) ; JSONString ] ;
-		[ "[1]" ; GetAsText ( name ) ; JSONString ] ;
-		[ "[2]" ; GetAsText ( addressLine1 ) ; JSONString ] ;
-		[ "[3]" ; GetAsText ( postcode ) ; JSONString ] ;
-		[ "[4]" ; GetAsText ( city ) ; JSONString ]
+		[ "[0]" ; Trim ( GetAsText ( codeExact ) ) ; JSONString ] ;
+		[ "[1]" ; Trim ( GetAsText ( name ) ) ; JSONString ] ;
+		[ "[2]" ; Trim ( GetAsText ( addressLine1 ) ) ; JSONString ] ;
+		[ "[3]" ; Trim ( GetAsText ( postcode ) ) ; JSONString ] ;
+		[ "[4]" ; Trim ( GetAsText ( city ) ) ; JSONString ]
 	)
 ] ;
 	Lower ( HexEncode ( CryptDigest ( ~canonical ; "SHA256" ) ) )

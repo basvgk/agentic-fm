@@ -1,142 +1,82 @@
 # Install the Exact scripts
 
-## Fetch the one-time inventory into ExactSync
+## Install account writes and the server batch
 
-Create **ExactSync.FetchAccounts** and install the [XML steps](new-and-updated/ExactSync.FetchAccounts.xml).
-The [readable copy](new-and-updated/ExactSync.FetchAccounts.txt) includes the same
-block guide in its first documentation step. This worker performs GET requests
-and local staging writes only. The customer sync is a separate script: inspect
-and complete the inventory before matching/writing customers. Do not combine
-downloads with POST/PUT in this worker.
+11 December 2026: complete scripts are supplied for review; installation and
+FileMaker execution are pending. Existing Exact accounts are linked to KLANTEN,
+as confirmed by the user. This implementation verifies POST from its response and PUT through an individual GET.
 
-The user supplied the [ExactSync field export](../schema/ExactSync.fields.xml)
-and confirmed the table occurrence **ExactSync**. This project uses supplied
-exports; Push Context is not part of the workflow. All field targets and the
-accountJSON read are now bound. IS-01/IS-02 passed; the smaller selection was
-accepted without another Postman test. FileMaker execution is still pending.
+1. Create **FileMakerToUnixMs ( filemakerMilliseconds )** from
+   [this source](../custom-functions/FileMakerToUnixMs.fmfn), with its one named
+   parameter. It converts the native UTC millisecond clock to Unix milliseconds
+   for comparisons. Update **ExactAccountHash** from [its source](../custom-functions/ExactAccountHash.fmfn): all five inputs now use Trim before hashing. Install this together with Exact.Account.Sync so request, verification and the tag agree. Keep the framework CFs. Capture the XMFN
+   clipboard export after installation; its proprietary wrapper is not fabricated.
+2. Replace **Exact.API.Request**, **Exact.OAuth.EnsureToken**,
+   **Exact.OAuth.RefreshToken** and **Exact.OAuth.TokenRequest** from the
+   [index](INDEX.md). Preserve/reselect installed credential and script bindings.
+   Install the OAuth scripts together: new packages use Unix milliseconds, with
+   legacy second-based packages normalized on read. Encryption is unchanged.
+   **ExactSync.FetchAccounts is retired: do not update, install or run it.**
+3. Create **Exact.Account.Sync** from [XML](new-and-updated/Exact.Account.Sync.xml)
+   ([readable steps](new-and-updated/Exact.Account.Sync.txt)). Use a committed
+   current record in Browse mode on `T02_KLANTEN`. Verify every named source field
+   against the schema: ID 0 is not a confirmed binding. Supplied metadata IDs
+   are 116/117/118 and tag ID 119.
+4. `T02_KLANTEN::exact_lastSyncResult` is now bound by the user-confirmed name
+   (its XML field ID is unknown, represented by 0). Verify its writable Text-field
+   binding on paste. The field stores only `OK`, `FAILED` or `CHECK_CREATE`, with
+   blank meaning no saved result. See the [status contract](../README.md#exact_lastsyncresult-values).
+   Preserve the selected **Exact.API.Request** targets; reselect them if importing
+   into another FileMaker file. The supplied bound scripts have no binding-ready switch.
+5. Create **Exact.Account.SyncPending** from
+   [XML](new-and-updated/Exact.Account.SyncPending.xml)
+   ([readable steps](new-and-updated/Exact.Account.SyncPending.txt)). Select a
+   dedicated layout based on `T02_KLANTEN` and the **Exact.Account.Sync** child.
+   Sync reads `g_exact_Betalingsconditie` and `g_exact_BTWCodeVerkoop` directly.
+   The batch leaves their values unchanged. Preserve the selected layout and child
+   script in the current export; reselect them if importing into another file.
+6. Run the [acceptance cases](../tests/TEST_CASES.md#account-write-and-quota-acceptance--11-december-2026)
+   in the designated test copy. Live POST/PUT requires approval of the operation
+   and designated customer. No live write or installation was performed here.
 
-### Install and select the API worker
-
-To put the updated steps on the native FileMaker clipboard yourself, run from
-the repository root:
-
-```sh
-python3 agent/scripts/clipboard.py write agent/sandbox/ExactSync.FetchAccounts.xml
-```
-
-1. Create **ExactSync.FetchAccounts** and paste the updated XML steps.
-2. In its one empty **Perform Script** step, select the existing **Exact.API.Request**.
-   Keep `Param.Make ( $request )` as its parameter. Its installed script ID has not
-   been supplied, so this direct reference deliberately requires manual selection.
-3. Set **`$isRequestBound` to `True`** near the top. That is the only readiness flag.
-   Run from any layout based on the confirmed ExactSync TO in Browse mode, with
-   no uncommitted record. The script checks this context before making changes.
-4. First run without a parameter: the default is **one page**. On a freshly empty
-   table this reads up to 1,000 accounts and returns a checkpoint. Show all records
-   afterwards to inspect the full saved page; the script's last UUID find may
-   leave only one record in the found set.
-
-| Direct binding | Supplied reference |
-|---|---|
-| UUID find criterion and UUID write | `ExactSync::accountUUID`, field 7 |
-| Customer code write | `ExactSync::accountCode`, field 8 |
-| Account JSON write and existing-value read | `ExactSync::accountJSON`, field 9 |
-| Observation timestamp write | `ExactSync::observedAt`, field 10 |
-| Context | `$targetTO = "ExactSync"`; no fixed layout ID is needed because the script starts on this TO. |
-
-`ExactSync::__id` remains the table's auto-entered record key; the script never
-sets it. The supplied accountUUID definition has no unique validation and starts
-with index None/autoIndex True. The serial worker detects duplicate UUID matches
-and stops; FileMaker can build the find index automatically. Use one operator
-and one inventory process. No schema change is performed by installing this script.
-
-### Quota scope for this one-time manual fetch
-
-This standalone read worker checks its checkpoint pause before each block and
-stops after a successful page whose quota remaining is zero, saving the page first.
-A worker QUOTA_EXHAUSTED error sets operatorPause in the retained checkpoint and
-stops before another page. No retry loop is added. Save the returned state even
-when a call failed, and honor the deadline/operator pause before resuming.
-
-The unimplemented shared quota registry is not a prerequisite for this bounded,
-one-operator manual fetch. Do not run other Exact jobs at the same time. This does
-not implement a cross-session lock or shared quota policy for scheduled customer
-writes; those rollout requirements remain separate. Per the minimal setup,
-`$isSharedQuotaReady` and `$isSyncEndpointVerified` are no longer manual switches
-in this worker: its own pause logic is active, and endpoint acceptance is recorded.
-
-No additional fields are introduced by this worker. It uses one page at a time,
-finds by UUID, updates only newer account versions and commits each row. Failed
-pages remain replayable; the next-page checkpoint advances only after the entire
-page commits. AccountJSON retains only Timestamp, ID, Code, Name, AddressLine1,
-Postcode and City. Financial defaults and sales flags are not downloaded or
-verified by this worker. The outgoing mapping is unchanged. Account codes keep
-significant zeroes; only their leading Exact padding is removed in accountCode.
-Timestamp is preserved as text. Large numeric JSON Timestamp values are rejected
-unless their exact representation has been proven; numeric values over 15 digits
-require a lossless transport adjustment before this worker can accept them.
-
-### Run in blocks in FileMaker Pro
-
-Run the same script repeatedly from the ExactSync utility layout, in the same
-file session. Use this **parameter calculation** on a button/script call:
+For **Exact.Account.Sync**, the Perform Script parameter calculation is:
 
 ```filemaker
-Param.Make ( JSONSetElement ( "{}" ; "maxPages" ; 1 ; JSONNumber ) )
+Param.Make ( "{}" )
 ```
 
-1. Start with an empty ExactSync table and an empty `$$EXACT.INITIAL.STATE`.
-   This is manual initial setup, not an automatic deletion performed by the script.
-2. Run with maxPages **1**, then inspect accountUUID/accountCode/accountJSON and
-   observedAt. Expect at most one page (1,000 account rows), with all required
-   values and no customer changes. Read the framework result in Script Debugger
-   or the existing caller.
-3. If correct, change maxPages to **5** and run again. Each call continues from
-   `$$EXACT.INITIAL.STATE`, which is updated after every fully committed page.
-   maxPages limits page GETs, not customer writes or elapsed time. The default is
-   1; the allowed range is 1..40. The API worker can make an additional request
-   for authentication recovery, so this is not a hard total network-call ceiling.
-4. Repeat while `data.outcome = "more"`. For approximately 36,000 accounts, roughly
-   36 pages are needed in total; following the continuation determines the real
-   count. No pause/sleep loop is added to the script.
-5. On `"paused"`, honor data.state.pauseUntilMs or review operatorPause before
-   another call. The saved pause still applies. A valid final page is saved even
-   when its remaining quota reaches zero.
-6. On `"complete"`, stop fetching and inspect the local inventory. Calling again
-   with the same completed state sends no new GET. Only then proceed to the
-   separately bound customer comparison/sync.
-7. On `ok = false`, stop and inspect the stable error code/ID. Do not clear the
-   cache or cursor to bypass a failure. The failed page may have partially committed
-   rows; replaying it upserts by UUID without duplicates.
+A Server schedule calls **Exact.Account.SyncPending** without a parameter.
+For PSOS, select that script and pass `Param.Make ( "{}" )`; wait for completion
+when inspecting its framework result. The entry point requires Server execution,
+continues after occupied or failed customer records and reports processed/locked/failed
+counts and quota state. It stops on critical authentication/connection/configuration/persistence failures, parent errors or quota. Schedule creation is not included. Run one integration writer
+at a time: the session global is not a lock.
 
-The same-session global is a convenience checkpoint, **not durable storage**.
-For a new session or separate PSOS calls, the caller must save and explicitly
-pass the last result's `data.state`. The worker itself adds no settings field:
+The parent alone finds tag_exact_outOfSync=1. The account script always attempts
+the lock for its supplied record, then reads the payload and keeps the lock through the API calls and final commit. A native 301 lock returns
+`outcome="locked"`; the batch continues without touching that customer's fields.
+There is no intermediate commit, stored pending payload, snapshot replay or
+preliminary GET for a linked UUID. Existing links use PUT+GET; create candidates
+use a fresh code lookup, then verify POST from its response or PUT through one GET.
 
-```filemaker
-Param.Make ( JSONSetElement ( "{}" ;
-	[ "maxPages" ; 5 ; JSONNumber ] ;
-	[ "state" ; $savedState ; JSONObject ]
-) )
-```
+Only verified sync writes OK/hash/time. Handled uncertain creates or failed create
+response verification save CHECK_CREATE and a known candidate UUID where available. Review it
+before changing the status; it blocks further requests for that customer. A crash
+or failed final commit after POST cannot preserve a durable guard in this simple
+lock-held design, so reconcile that create before restarting.
 
-Here `$savedState` is the complete saved state object, not the whole response
-envelope. A framework parent captures the result immediately with Response.Capture
-and obtains it from `JSONGetElement ( Response.GetData ; "state" )`, including on
-failure. The result has counts/checkpoint only; customer bodies remain local.
-Do not post opaque cursor values in logs or Git. Separate scheduled calls cannot
-rely on a global from an earlier Server session.
+Payment and VAT values must be available in the global fields in the execution
+session. A missing value is rejected by Sync before an API call. No separate
+code constants or global-field assignments are introduced by these scripts.
 
-If the state is lost while the table is nonempty, the worker stops. Recover a
-saved checkpoint. An intentional fresh inventory requires resetting the table
-and checkpoint together, before customer writes; resolve any pending customer
-writes before discarding their comparison data. Only one operator/process may
-run the inventory; this draft does not introduce a cross-session lock service.
+Both scripts use [the worker's session rate limits](../README.md#session-rate-limits).
+They do not parse headers or maintain a second quota registry.
 
-Static checks passed with no FMLint errors. Reviewed warnings concern the required
-disabled Insert Text header and functions missing from the linter's built-in
-registry (framework namespaces and native TextDecode/HexDecode). This is not
-FileMaker or live endpoint execution evidence.
+## Retired inventory script
+
+**ExactSync.FetchAccounts is no longer used.** Its readable and XML sources have
+been restored to their previous versions and remain historical references.
+It is not a dependency of either account script and is excluded from installation.
 
 ## Install OAuth and replace the shared callback
 
@@ -204,7 +144,7 @@ creation, copy the function and save its XMFN export beside the .fmfn source as 
 This update does not claim installation. Test the Error.Safe/Response.Make calculations in the
 acceptance checklist before enabling OAuth. Verify bindings in a test copy; placeholders fail closed.
 
-HTTP callers must honor remaining/reset headers and persist shared quota state before another
+HTTP callers use the worker’s session quota gate before another
 request; the new HTTP draft stops on 429 but does not implement that persistence. Do not change
 `$areRequestsAllowed` to an unconditional True for production use. Automatic authentication
 recovery is implemented in the draft; its FileMaker execution remains pending.

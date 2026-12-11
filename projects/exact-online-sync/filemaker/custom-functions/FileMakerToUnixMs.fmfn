@@ -1,0 +1,13 @@
+/*
+Function: FileMakerToUnixMs ( filemakerMilliseconds )
+Parameter: filemakerMilliseconds — UTC milliseconds from Get(CurrentTimeUTCMilliseconds).
+Returns: Number, UTC Unix milliseconds.
+Dependencies: Native FileMaker functions only; no fields, globals or other CFs.
+Do not pass a native FileMaker Timestamp: its numeric unit is seconds.
+Example: FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ).
+*/
+Let ( [
+	~unixEpochMs = GetAsNumber ( Timestamp ( Date ( 1 ; 1 ; 1970 ) ; Time ( 0 ; 0 ; 0 ) ) ) * 1000
+] ;
+	filemakerMilliseconds - ~unixEpochMs
+)

@@ -4,11 +4,11 @@
 // Insert Text [ Target: $README ; “Exact.OAuth.RefreshToken
 PURPOSE: Renew an existing token pair for EnsureToken and decide whether the result can be used.
 	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+			- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.
 	Context
 			- FileMaker Pro or Server, unless the section below restricts execution.
 	Parameters (JSON)
-			- payload.package (object): validated package from EnsureToken.
+			- payload.package (object): validated Unix-millisecond package from EnsureToken.
 			- payload.rejectedAccessToken (string): rejected bearer token during API recovery, otherwise empty.
 
 	Example
@@ -19,8 +19,12 @@ PURPOSE: Renew an existing token pair for EnsureToken and decide whether the res
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"accessToken\": \"<token>\" }, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- INVALID_PARAMETER: RefreshToken requires a validated token package.
+			- TOKEN.REQUEST_FAILED: Exact did not return a usable refresh outcome.
+			- TOKEN_DEFERRED: There is no usable access token before the next refresh deadline.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History
@@ -34,7 +38,7 @@ Set Variable [ $context ; Value: "{}" ]
 Set Variable [ $safeParameter ; Value: "" ]
 Set Variable [ $safeChildResponseData ; Value: "" ]
 Loop
-    
+
     # ────────────────────────────────────────
     // # MARK: Request a refresh
     # EnsureToken checked expiry and Retry-After. The shared request script sends one token POST and saves a confirmed change.
@@ -86,14 +90,14 @@ IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN.REQUEST_FAILED" ; "Exact did not return a usable refresh outcome." ; $userMessage ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # ────────────────────────────────────────
     // # MARK: Check the available bearer token
     # HTTP 200 supplies a replacement. A recognized HTTP 400 early response preserves the old token and saves a refresh deadline.
     Set Variable [ $accessToken ; Value: JSONGetElement ( Response.GetData ; "accessToken" ) ]
     # If the available token is the one the API rejected, or its expiry has passed, stop. The caller must wait for the next permitted renewal.
     If [ JSONGetElementType ( Response.GetData ; "accessToken" ) ≠ JSONString or IsEmpty ( $accessToken ) or
-( Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800 ) ≥ JSONGetElement ( Response.GetData ; "expiresAt" ) or
+FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ≥ JSONGetElement ( Response.GetData ; "expiresAt" ) or
 Exact ( $accessToken ; $rejectedAccessToken ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_DEFERRED" ; "There is no usable access token before the next refresh deadline." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]

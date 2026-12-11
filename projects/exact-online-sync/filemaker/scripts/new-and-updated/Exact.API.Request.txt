@@ -1,7 +1,7 @@
 // Insert Text [ Target: $README ; “Exact.API.Request
-PURPOSE: Authenticated Exact HTTP worker: obtain a cached token and recover once from the observed authentication rejection.
+PURPOSE: Session quota gate and authenticated Exact HTTP worker: obtain a cached token and recover once from the observed authentication rejection.
 	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+			- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.
 	Context
 			- FileMaker Pro or Server, unless the section below restricts execution.
 	Parameters (JSON)
@@ -23,10 +23,22 @@ PURPOSE: Authenticated Exact HTTP worker: obtain a cached token and recover once
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": {}, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- INVALID_PARAMETER: Expected a request object.
+			- INVALID_REQUEST: Unsupported method/path, invalid query values, or missing POST/PUT body.
+			- QUOTA_EXHAUSTED: Known quota is exhausted or Exact returned HTTP 429; end the run until reset or
+			  operator review.
+			- AUTH.TOKEN_FAILED: Could not obtain an Exact access token.
+			- TOKEN_RESULT_INVALID: The token worker returned no usable access token.
+			- HTTP_UNCERTAIN: The API request did not complete with a confirmed response. Reconcile any write
+			  before retrying.
+			- AUTHORIZATION_REQUIRED: Exact still rejected authentication after recovery.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
+			- HTTP 204 with native error 10 is expected No Content; return it for caller GET verification.
+	Notes: $$EXACT.API.LIMITS is plaintext, session-scoped; all deadlines are UTC Unix milliseconds.
 	History
 			- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.” ]
 Allow User Abort [ Off ]
@@ -36,11 +48,15 @@ Set Variable [ $r ; Value: Trace.Init ]
 Set Variable [ $data ; Value: "" ]
 Set Variable [ $context ; Value: "{}" ]
 Set Variable [ $safeChildResponseData ; Value: "" ]
+# Initialize quota state once; never reset an existing session deadline.
+If [ IsEmpty ( $$EXACT.API.LIMITS ) ]
+    Set Variable [ $$EXACT.API.LIMITS ; Value: JSONSetElement ( "{}" ; [ "dailyRemaining" ; "" ; JSONString ] ; [ "dailyReset" ; 0 ; JSONNumber ] ; [ "minuteRemaining" ; "" ; JSONString ] ; [ "minuteReset" ; 0 ; JSONNumber ] ; [ "blockedUntil" ; 0 ; JSONNumber ] ; [ "operatorPause" ; False ; JSONBoolean ] ) ]
+End If
 Loop
-    
+
     # ────────────────────────────────────────
     // # MARK: Validate destination and request
-    # Fixed HTTPS origin, fixed sync division. The shared division pause must be bound before enabling this draft.
+    # Fixed HTTPS origin and sync division. Rate state is maintained in $$EXACT.API.LIMITS.
     Set Variable [ $payload ; Value: Param.Payload ]
     Set Variable [ $method ; Value: JSONGetElement ( $payload ; "method" ) ]
     Set Variable [ $path ; Value: JSONGetElement ( $payload ; "path" ) ]
@@ -61,12 +77,12 @@ Loop
 ) ]
     Set Variable [ $tokenUrl ; Value: "https://start.exactonline.nl" & $path & If ( IsEmpty ( $queryString ) ; "" ; "?" & $queryString ) ]
     Set Variable [ $requestBody ; Value: Case ( $method ≠ "GET" ; JSONGetElement ( $payload ; "body" ) ; "" ) ]
-    
+
     If [ JSONGetElementType ( $payload ; "" ) ≠ JSONObject ]
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "Expected a request object." ; "" ; $context ; $params ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # Log the method and known resource path. Omit customer identifiers, query values, and the request body.
     If [ JSONGetElementType ( $payload ; "method" ) ≠ JSONString or not ( Exact ( $method ; "GET" ) or Exact ( $method ; "POST" ) or Exact ( $method ; "PUT" ) ) or
 JSONGetElementType ( $payload ; "path" ) ≠ JSONString or
@@ -75,24 +91,31 @@ PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Use an allowed method and a relative API path in the configured division." ; "" ; $context ; $params ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     If [ JSONGetElementType ( $query ; "" ) ≠ JSONObject or ( $method ≠ "GET" and JSONGetElementType ( $payload ; "body" ) ≠ JSONObject ) ]
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "query must be an object; POST/PUT require an object body." ; "" ; $context ; $params ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     If [ Exact ( $queryString ; "?" ) ]
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_REQUEST" ; "Query values must be strings, numbers or booleans." ; "" ; $context ; $params ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
-    
+
+
     # ────────────────────────────────────────
     // # MARK: Get token and send one authenticated request
     # A second attempt is allowed only after the observed 401 authentication rejection. Transport failures and other HTTP outcomes never replay a write.
     Set Variable [ $attempt ; Value: 0 ]
     Set Variable [ $tokenPayload ; Value: "{}" ]
     Loop
+
+        // # MARK: Honor session rate limits
+        # The single plaintext global covers division 2611356 in this session. Never clear it at script start.
+        If [ JSONGetElement ( $$EXACT.API.LIMITS ; "operatorPause" ) or JSONGetElement ( $$EXACT.API.LIMITS ; "blockedUntil" ) > FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact rate limit reached. End this run and invoke again after the reset deadline." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
         Set Variable [ $attempt ; Value: $attempt + 1 ]
         Perform Script [ "Exact.OAuth.EnsureToken" ; Parameter: Param.Make ( $tokenPayload ) ]
         Set Variable [ $r ; Value: Response.Capture ]
@@ -150,21 +173,6 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 	GetAsNumber ( $statusText ) ;
 	0
 ) ]
-        Set Variable [ $context ; Value: JSONSetElement ( $context ;
-	[ "httpStatus" ; $httpStatus ; JSONNumber ] ;
-	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
-) ]
-        # No final status or an unexplained transport error leaves the request unconfirmed. Stop and reconcile writes before retrying.
-        # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
-        If [ $httpStatus < 200 or $httpStatus > 599 or
-( $nativeCode ≠ 0 and not ( $nativeCode = 1627 and $httpStatus = 401 ) ) ]
-            Set Variable [ $r ; Value: Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $params ; $safeChildResponseData ) ]
-            Exit Loop If [ True ]
-        End If
-        
-        # ────────────────────────────────────────
-        // # MARK: Classify the API response
-        # Inspect the final HTTP response. Only the confirmed authentication signature permits recovery.
         Set Variable [ $responseHeaders ; Value: While ( [
 	~i = 2 ; ~result = JSONSetElement ( "{}" ; [ "reason" ; "" ; JSONString ] ; [ "wwwAuthenticate" ; "" ; JSONString ] ; [ "retryAfter" ; "" ; JSONString ] ; [ "rateLimitLimit" ; "" ; JSONString ] ; [ "rateLimitRemaining" ; "" ; JSONString ] ; [ "rateLimitReset" ; "" ; JSONString ] ; [ "rateLimitMinutelyLimit" ; "" ; JSONString ] ; [ "rateLimitMinutelyRemaining" ; "" ; JSONString ] ; [ "rateLimitMinutelyReset" ; "" ; JSONString ] ) ;
 	~names = "reason¶www-authenticate¶retry-after¶x-ratelimit-limit¶x-ratelimit-remaining¶x-ratelimit-reset¶x-ratelimit-minutely-limit¶x-ratelimit-minutely-remaining¶x-ratelimit-minutely-reset" ;
@@ -183,6 +191,55 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 	] ;
 	~result
 ) ]
+        # Record all four rate headers, including on errors and the first 401 attempt. Reset values remain UTC Unix milliseconds.
+        Set Variable [ $$EXACT.API.LIMITS ; Value: Let ( [
+	~previous = If ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; $$EXACT.API.LIMITS ; "{}" ) ;
+	~now = FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ;
+	~dailyText = JSONGetElement ( $responseHeaders ; "rateLimitRemaining" ) ;
+	~minuteText = JSONGetElement ( $responseHeaders ; "rateLimitMinutelyRemaining" ) ;
+	~dailyResetText = JSONGetElement ( $responseHeaders ; "rateLimitReset" ) ;
+	~minuteResetText = JSONGetElement ( $responseHeaders ; "rateLimitMinutelyReset" ) ;
+	~daily = If ( IsEmpty ( ~dailyText ) ; JSONGetElement ( ~previous ; "dailyRemaining" ) ; ~dailyText ) ;
+	~minute = If ( IsEmpty ( ~minuteText ) ; JSONGetElement ( ~previous ; "minuteRemaining" ) ; ~minuteText ) ;
+	~dailyReset = If ( IsEmpty ( ~dailyResetText ) ; JSONGetElement ( ~previous ; "dailyReset" ) ; GetAsNumber ( ~dailyResetText ) ) ;
+	~minuteReset = If ( IsEmpty ( ~minuteResetText ) ; JSONGetElement ( ~previous ; "minuteReset" ) ; GetAsNumber ( ~minuteResetText ) ) ;
+	~dailyZero = Exact ( ~daily ; "0" ) ;
+	~minuteZero = Exact ( ~minute ; "0" ) ;
+	~minuteReset = If ( Exact ( ~minuteText ; "0" ) and ~minuteReset ≤ ~now ; ~now + 60000 ; ~minuteReset ) ;
+	~operator = JSONGetElement ( ~previous ; "operatorPause" )
+		or ( Exact ( ~dailyText ; "0" ) and ~dailyReset ≤ ~now )
+		or ( $httpStatus = 429 and not ( Exact ( ~dailyText ; "0" ) or Exact ( ~minuteText ; "0" ) ) ) ;
+	~until = Max ( If ( ~dailyZero ; ~dailyReset ; 0 ) ; If ( ~minuteZero ; ~minuteReset ; 0 ) )
+] ;
+	JSONSetElement ( "{}" ;
+		[ "dailyRemaining" ; ~daily ; JSONString ] ;
+		[ "dailyReset" ; ~dailyReset ; JSONNumber ] ;
+		[ "minuteRemaining" ; ~minute ; JSONString ] ;
+		[ "minuteReset" ; ~minuteReset ; JSONNumber ] ;
+		[ "blockedUntil" ; ~until ; JSONNumber ] ;
+		[ "operatorPause" ; ~operator ; JSONBoolean ]
+	)
+) ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ;
+	[ "httpStatus" ; $httpStatus ; JSONNumber ] ;
+	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
+) ]
+        Set Variable [ $r ; Value: FMError.Clear ]
+        # No final status or an unexplained transport error leaves the request unconfirmed. Stop and reconcile writes before retrying.
+        # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
+        # FileMaker may return native 10 for an empty HTTP 204 response. This confirms No Content; the caller still verifies the account by GET.
+        If [ $httpStatus < 200 or $httpStatus > 599 or
+	( $nativeCode ≠ 0 and not (
+		( $nativeCode = 1627 and $httpStatus = 401 )
+		or ( $nativeCode = 10 and $httpStatus = 204 )
+	) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $params ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+
+        # ────────────────────────────────────────
+        // # MARK: Classify the API response
+        # Inspect the final HTTP response. Only the confirmed authentication signature permits recovery.
         # The observed invalid-bearer response is HTTP 401 with Bearer authentication and the AuthenticationRequired reason.
         # Only that combination triggers one call to EnsureToken with the rejected token. Other HTTP statuses are returned to the caller, except 429.
         If [ $httpStatus = 401 and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "reason" ) ) ; "authenticationrequired: authentication required" )
@@ -200,13 +257,13 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
         End If
     End Loop
     Exit Loop If [ not IsEmpty ( Error.Get ) ]
-    
+
     # ────────────────────────────────────────
     // # MARK: Return the confirmed HTTP response
-    # Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; shared pause persistence remains a required binding.
+    # Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; the session global retains the reset deadline.
     # HTTP 429 means Exact is limiting requests. Return a quota error and stop the batch. Neither refresh nor retry here.
     If [ $httpStatus = 429 ]
-        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; stop the batch and persist the shared division pause before any further calls." ; "" ; $context ; $params; $safeChildResponseData ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
     # Return the HTTP status and body as received. The endpoint caller decides which status and body confirm success.

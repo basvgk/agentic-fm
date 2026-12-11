@@ -17,7 +17,7 @@
   <Step enable="False" id="61" name="Insert Text">
     <SelectAll state="False"/>
     <DisableStepCollapsed state="False"/>
-    <Text>Exact.OAuth.EnsureToken&#13;PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.&#13;	Requires&#13;			- Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;	Context&#13;			- FileMaker Pro or Server, unless the section below restricts execution.&#13;	Parameters (JSON)&#13;			- payload.rejectedAccessToken (optional string): bearer token rejected by the first REST request.&#13;&#13;	Example&#13;			{ "payload": {}, "trace": {} }&#13;&#13;	Result (JSON)&#13;			- data.accessToken (string): usable bearer token. Parent must sanitize captured data.&#13;&#13;	Example&#13;			{ "schemaVersion": 1, "ok": true, "data": { "accessToken": "&lt;token&gt;" }, "error": {} }&#13;	Errors&#13;			- See Error.Safe calls below for stable codes and actionable user messages.&#13;	Notes&#13;			- Plaintext parameters/results: sanitize snapshots before logging.&#13;	History&#13;			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text>
+    <Text>Exact.OAuth.EnsureToken&#13;PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.&#13;&#9;Requires&#13;&#9;&#9;&#9;- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;&#9;Context&#13;&#9;&#9;&#9;- FileMaker Pro or Server, unless the section below restricts execution.&#13;&#9;Parameters (JSON)&#13;&#9;&#9;&#9;- payload.rejectedAccessToken (optional string): bearer token rejected by the first REST request.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "payload": {}, "trace": {} }&#13;&#13;&#9;Result (JSON)&#13;&#9;&#9;&#9;- data.accessToken (string): usable bearer token. Parent must sanitize captured data.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "schemaVersion": 1, "ok": true, "data": { "accessToken": "&lt;token&gt;" }, "error": {} }&#13;&#9;Errors:&#13;&#9;&#9;&#9;Returned in error.code when ok=false.&#13;&#9;&#9;&#9;- INVALID_PARAMETER: Expected an empty request object or a nonempty string rejectedAccessToken.&#13;&#9;&#9;&#9;- AUTHORIZATION_REQUIRED: Session requires reauthorization or the saved token package is missing,&#13;&#9;&#9;&#9;  unreadable or invalid.&#13;&#9;&#9;&#9;- CREDENTIAL_FIND_FAILED: Could not enter Find mode, set the credential-account criterion, or find its&#13;&#9;&#9;&#9;  Users record.&#13;&#9;&#9;&#9;- CREDENTIAL_RECORD_INVALID: The stable key must identify exactly one Users record.&#13;&#9;&#9;&#9;- TOKEN_DEFERRED: Exact has deferred refresh and there is no usable access token.&#13;&#9;&#9;&#9;- TOKEN.REFRESH_FAILED: Could not renew the Exact access token.&#13;&#13;&#9;Notes&#13;&#9;&#9;&#9;- Plaintext parameters/results: sanitize snapshots before logging.&#13;&#9;History&#13;&#9;&#9;&#9;- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text>
     <Field>$README</Field>
   </Step>
   <Step enable="True" id="85" name="Allow User Abort">
@@ -282,6 +282,25 @@
     <Restore state="False"/>
     <FlushType value="Always"/>
   </Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Convert legacy second-based packages only here. All later comparisons and saved packages use Unix milliseconds.</Text></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+	~legacy = JSONGetElementType ( $package ; "" ) = JSONObject
+		and JSONGetElementType ( $package ; "timeUnit" ) = 0 ;
+	~normalized = Case ( ~legacy ;
+		JSONSetElement ( $package ;
+			[ "timeUnit" ; "unixMilliseconds" ; JSONString ] ;
+			[ "obtained_at" ; JSONGetElement ( $package ; "obtained_at" ) * 1000 ; JSONNumber ] ;
+			[ "expires_at" ; JSONGetElement ( $package ; "expires_at" ) * 1000 ; JSONNumber ] ;
+			[ "expires_in" ; JSONGetElement ( $package ; "expires_in" ) * 1000 ; JSONNumber ]
+		) ;
+		$package
+	)
+] ;
+	Case ( ~legacy and JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
+		JSONSetElement ( ~normalized ; "refreshNotBefore" ; JSONGetElement ( $package ; "refreshNotBefore" ) * 1000 ; JSONNumber ) ;
+		~normalized
+	)
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$package</Name></Step>
   <Step enable="True" id="141" name="Set Variable">
     <DisableStepCollapsed state="False"/>
     <Value>
@@ -292,6 +311,7 @@
 	~deadline = JSONGetElement ( $package ; "refreshNotBefore" )
 ] ;
 	JSONGetElementType ( $package ; "" ) = JSONObject and
+	Exact ( JSONGetElement ( $package ; "timeUnit" ) ; "unixMilliseconds" ) and
 	not IsEmpty ( JSONGetElement ( $package ; "access_token" ) ) and
 	not IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) and
 	Exact ( Lower ( JSONGetElement ( $package ; "token_type" ) ) ; "bearer" ) and
@@ -552,20 +572,21 @@
     <Restore state="False"/>
     <Text>Expiry and an API rejection can trigger early renewal. An explicit deadline from Exact always takes precedence.</Text>
   </Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Use FileMakerToUnixMs for the current Unix-millisecond clock; epoch conversion belongs to the CF.</Text></Step>
   <Step enable="True" id="141" name="Set Variable">
     <DisableStepCollapsed state="False"/>
     <Value>
-      <Calculation><![CDATA[Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800]]></Calculation>
+      <Calculation><![CDATA[FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) )]]></Calculation>
     </Value>
     <Repetition>
       <Calculation><![CDATA[1]]></Calculation>
     </Repetition>
-    <Name>$now</Name>
+    <Name>$nowMs</Name>
   </Step>
   <Step enable="True" id="141" name="Set Variable">
     <DisableStepCollapsed state="False"/>
     <Value>
-      <Calculation><![CDATA[$now < JSONGetElement ( $package ; "expires_at" )]]></Calculation>
+      <Calculation><![CDATA[$nowMs < JSONGetElement ( $package ; "expires_at" )]]></Calculation>
     </Value>
     <Repetition>
       <Calculation><![CDATA[1]]></Calculation>
@@ -609,8 +630,8 @@ not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) )]]></
     <DisableStepCollapsed state="False"/>
     <Restore state="False"/>
     <Calculation><![CDATA[$isUnexpired and IsEmpty ( $rejectedToken ) and
-$now < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
-	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570 )]]></Calculation>
+$nowMs < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
+	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570000 )]]></Calculation>
   </Step>
   <Step enable="True" id="141" name="Set Variable">
     <DisableStepCollapsed state="False"/>
@@ -638,7 +659,7 @@ $now < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber 
     <DisableStepCollapsed state="False"/>
     <Restore state="False"/>
     <Calculation><![CDATA[JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
-$now < JSONGetElement ( $package ; "refreshNotBefore" )]]></Calculation>
+$nowMs < JSONGetElement ( $package ; "refreshNotBefore" )]]></Calculation>
   </Step>
   <Step enable="True" id="141" name="Set Variable">
     <DisableStepCollapsed state="False"/>

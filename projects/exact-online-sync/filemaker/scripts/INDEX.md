@@ -6,8 +6,10 @@ The XML files contain pasteable script steps. The text files show the same steps
 
 | FileMaker script | Action | Readable steps | Pasteable XML |
 |---|---|---|---|
-| `ExactSync.FetchAccounts` | One-time inventory worker; ExactSync fields/TO bound from supplied export. Select API.Request and set $isRequestBound; default one-page manual test, local quota pause. | [Script steps](new-and-updated/ExactSync.FetchAccounts.txt) | [XML](new-and-updated/ExactSync.FetchAccounts.xml) |
-| `Exact.API.Request` | HTTP/authentication recovery draft; shared quota binding remains pending. | [Script steps](new-and-updated/Exact.API.Request.txt) | [XML](new-and-updated/Exact.API.Request.xml) |
+| `Exact.Account.Sync` | Current committed KLANTEN customer: one lock across HTTP, fresh lookup before POST, POST-response verification or GET after PUT, UUID/hash/time and text status. exact_lastSyncResult bound; select API targets. | [Script steps](new-and-updated/Exact.Account.Sync.txt) | [XML](new-and-updated/Exact.Account.Sync.xml) |
+| `Exact.Account.SyncPending` | Server batch for tag=1 records; read existing payment/VAT globals; continue after locks/ordinary record errors; stop on critical auth/service/configuration/persistence errors or quota. Preserve selected layout/child. | [Script steps](new-and-updated/Exact.Account.SyncPending.txt) | [XML](new-and-updated/Exact.Account.SyncPending.xml) |
+| `ExactSync.FetchAccounts` | Retired; do not install or run. Original sources retained without these changes. | [Script steps](new-and-updated/ExactSync.FetchAccounts.txt) | [XML](new-and-updated/ExactSync.FetchAccounts.xml) |
+| `Exact.API.Request` | HTTP/authentication recovery and shared session quota gate; deadlines use Unix milliseconds. | [Script steps](new-and-updated/Exact.API.Request.txt) | [XML](new-and-updated/Exact.API.Request.xml) |
 | `Exact.API.Test.AccountLookup` | Manual GET smoke test for designated account `999999`; bind the worker target before running. | [Script steps](new-and-updated/Exact.API.Test.AccountLookup.txt) | [XML](new-and-updated/Exact.API.Test.AccountLookup.xml) |
 | `Exact.OAuth.EnsureToken` | Select from cache or record and call RefreshToken only when needed. | [Script steps](new-and-updated/Exact.OAuth.EnsureToken.txt) | [XML](new-and-updated/Exact.OAuth.EnsureToken.xml) |
 | `Exact.OAuth.RefreshToken` | Renew a saved pair and return a usable access token or deferral. | [Script steps](new-and-updated/Exact.OAuth.RefreshToken.txt) | [XML](new-and-updated/Exact.OAuth.RefreshToken.xml) |

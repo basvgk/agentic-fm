@@ -23,8 +23,14 @@ PURPOSE: Dispatch Exact browser callbacks while preserving the original Google c
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"provider\": \"exact\", \"outcome\": \"cancelled\" }, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- INVALID_CALLBACK: Could not parse the OAuth callback.
+			- EXACT_SESSION_REQUIRED: Use the initiating FileMaker Pro session.
+			- INVALID_PENDING_STATE: The Exact callback does not match the initiating session.
+			- EXACT.EXCHANGE_FAILED: Exact authorization could not be completed.
+			- EXACT_OUTCOME_INVALID: The exchange script did not confirm a saved token pair.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History

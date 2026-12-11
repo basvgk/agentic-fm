@@ -17,7 +17,6 @@ Use the approved local FileMaker test file and a designated test record. Copy/pa
 ```text
 Test record primary key (T02_KLANTEN::id): [PASTE DESIGNATED TEST RECORD ID]
 Exact test division: 2611356
-T02_KLANTEN::exact_sync_actief: 1
 Test record Exact customer code: [PASTE DESIGNATED TEST CODE]
 Postman evidence request IDs: [PASTE TEST ROW IDS]
 Run date/time: [PASTE DATE/TIME]
@@ -79,10 +78,27 @@ The example is a read-only shape only. Replace the example with a request whose 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
 | API-01 | Confirmed GET | Run `Exact.API.Test.AccountLookup` for account `999999` through the installed worker. | Compact result contains observed HTTP status, response body, and no transport error. | **Pass — 2026-12-08, user-reported FileMaker run:** test successful; account `999999` data obtained. |
-| API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns HTTP status code `201` with `d.ID`; PUT returns `204` with an empty body. Both require GET verification. Only the observed 401 authentication rejection permits one recovery/retry; no replay on uncertain transport. | Pending FileMaker run |
+| API-02 | Confirmed write | Use the designated test record and the Postman-verified request. Include `Prefer: return=representation` for POST. | POST returns 201 with d.ID; PUT returns 204 with an empty body, including native error 10. Verify POST directly from its returned account; PUT requires GET verification. | **Partial observation — 2026-12-11:** user received HTTP 204/nativeCode 10 after PUT; old worker incorrectly returned HTTP_UNCERTAIN and prevented readback. Corrected-worker FileMaker retest pending. |
 | API-03 | HTTP error response | Use an exact failure fixture/response behavior already observed in Postman. | HTTP status is returned distinctly from FileMaker transport/script errors; business response may contain sensitive data; error snapshots contain fingerprints, not plaintext. | Pending FileMaker run |
 | API-04 | Transport/invalid response | Use a safe local simulation if available; otherwise use a controlled, documented endpoint failure. | Transport failure is distinguishable; no response is treated as a successful empty result. No automatic POST retry. | Pending FileMaker run |
 | API-05 | Invalid method/path/body contract | Paste an intentionally invalid local fixture only if safe to execute. | Clear error result; no unintended write; no credentials logged. | Pending FileMaker run |
+
+### API-06 — HTTP 204 / native error 10
+
+The user reported this combination after a real Exact account PUT on
+11 December 2026. FileMaker native 10 means no data was available to insert;
+Claris documents this as possible for an expected empty response. The confirmed
+204 is the verified Accounts PUT success status. This observation does not prove
+that all mapped values were read back: the previous worker stopped before that GET.
+
+In a test copy, supply a mocked final HTTP 204 and native code 10: expect a normal
+worker response with httpStatus=204, an empty body and no transport error, refresh
+or replay. The account script should continue to its one GET verification.
+Mock native 10 with HTTP 200, 201 or no confirmed status: retain HTTP_UNCERTAIN.
+Mock HTTP 204 with another nonzero native code: retain HTTP_UNCERTAIN. The existing
+HTTP 401/native 1627 authentication-classification exception must also remain.
+Offline classification checks cover these boundaries; native FileMaker execution
+of the corrected worker and successful readback remain pending.
 
 ## `Exact.OAuth.Authorize`
 
@@ -120,23 +136,23 @@ Every API behavior below is gated on its Postman test. Use a designated test cus
 
 | ID | Scenario | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|---|
-| SYNC-01 | Ineligible customer | Set `exact_sync_actief` to `0`; run sync for that record. | Record is excluded before any Exact request; no state is marked successfully synchronized. | Pending FileMaker run |
-| SYNC-02 | Eligibility empty | Set `exact_sync_actief` empty; run sync. | Same exclusion behavior as SYNC-01; no Exact request. | Pending FileMaker run |
-| SYNC-03 | Missing customer code | Eligible test record with empty `exact_klantnr`; run sync. | Block before lookup or write with concise recovery status. | Pending FileMaker run |
-| SYNC-03A | Missing customer Name | Eligible test record with empty `exact_Naam`; run sync. | Block before every Exact request with concise recovery status; never send empty string or JSON null for Name. | Pending FileMaker run |
-| SYNC-04 | Unchanged snapshot | Eligible, linked record whose current canonical fingerprint equals the last verified fingerprint. | Return unchanged; no POST/PUT. | Pending FileMaker run |
-| SYNC-05 | Exactly one code match | No stored GUID; verified lookup returns exactly one matching account. | Automatically link only after identity checks; update only managed fields when needed. | Pending FileMaker run |
-| SYNC-06 | No code match | No stored GUID; verified lookup returns a definitive empty result. | Persist create-in-progress guard before POST; create once; store candidate GUID; GET and verify expected code and managed values before success. | Pending FileMaker run |
-| SYNC-07 | Multiple code matches | Simulate a complete lookup with two accounts in `d` for one originating CRM record. | The originating record’s `Exact_SyncIssue` records a multiple-match error. No account is linked or written. | Pending FileMaker run |
-| SYNC-08 | Lookup incomplete/error | Lookup fails, is paginated/incomplete, or response cannot be parsed. | Block as ambiguous/error; never interpret as zero matches; no POST. | Pending FileMaker run |
-| SYNC-09 | Stored GUID code mismatch | GET stored GUID and observe a different Exact code. | Block with expected/actual code; no PUT, relink, or POST. | Pending FileMaker run |
-| SYNC-10 | Verified POST assigns different code | Controlled test reproduces a different returned/stored code. | Retain blocking state and candidate GUID/code; do not mark linked/synced; never delete or retry POST. | Pending FileMaker run |
-| SYNC-11 | Uncertain POST outcome | Simulate timeout/crash after request send but before confirmed result. | Persistent create guard remains; later run reconciles and does not POST again. | Pending FileMaker run |
-| SYNC-12 | PUT one managed field | Existing verified GUID; change one mapped value. | PUT only the canonical managed payload; GET confirms changed value and untouched fields remain unchanged. | Pending FileMaker run |
-| SYNC-13 | Clear each optional managed field | For each of AddressLine1, Postcode, City, use a Postman-proven empty string or JSON null representation, one at a time; restore after each. Name is mandatory and must never be cleared. | GET confirms clearing for that specific field; unrelated fields remain unchanged. | Pending FileMaker run |
-| SYNC-14 | CRM data changes during sync | Change a mapped CRM value after the payload snapshot is taken using a controlled test. | Successful fingerprint represents the transmitted snapshot; later CRM change remains out of sync. | Pending FileMaker run |
-| SYNC-15 | Unmapped CRM field changes | Change a field outside `mapping/accounts.csv`. | No Exact write is triggered by that field alone. | Pending FileMaker run |
-| SYNC-16 | HTTP/transport failure | Use a Postman-observed failure case or safe local simulation. | No successful sync marker/fingerprint; concise issue remains; no blind POST retry. | Pending FileMaker run |
+| SYNC-01 | Parent-only selection | Find a mixture of tag=0 and tag=1 records through SyncPending. | Only tag=1 records are supplied to Sync. The child contains no tag/eligibility test; a direct manual call always attempts the supplied record. | Pending FileMaker run |
+| SYNC-02 | Locked customer | A second session owns the record; invoke Sync. | Native 301 returns ok=true/outcome=locked, zero API calls, no field change or application error. Batch continues and counts locked. | Pending FileMaker run |
+| SYNC-03 | Missing customer code | Caller-selected record with empty exact_klantnr. | Lock, reject locally before HTTP, save FAILED, release lock. | Pending FileMaker run |
+| SYNC-03A | Missing customer Name | Caller-selected record with empty exact_Naam. | Reject before HTTP; save FAILED and log INVALID_ACCOUNT. | Pending FileMaker run |
+| SYNC-04 | Direct child call on tag=0 | Explicitly approve the test record and invoke Sync directly. | Child sends the record; it trusts the caller rather than repeating selection. | Pending FileMaker run |
+| SYNC-05 | Exactly one code match | No UUID; lookup has one ID and matching normalized code, but an old Name. | Use PUT and verify the new CRM Name. No Name-equality gate and no preliminary GET by UUID. | Pending FileMaker run |
+| SYNC-06 | No code match | No UUID; complete empty lookup. | One lock covers code GET and POST; verify the returned POST account without a third call. One final commit saves UUID/hash/time/OK. | Pending FileMaker run |
+| SYNC-07 | Duplicate code | Mock two matches. | No POST/PUT; save FAILED, log DUPLICATE_CODE, release lock. | Pending FileMaker run |
+| SYNC-08 | Incomplete lookup | Mock failed/paginated/unparseable lookup. | No POST; FAILED and the last verified hash/time remain intact. | Pending FileMaker run |
+| SYNC-09 | Invalid linked UUID/readback identity | Mock PUT failure or a readback with another code. | No fallback POST. Failure leaves hash/time unchanged. Links are trusted before PUT and only verified afterward. | Pending FileMaker run |
+| SYNC-10 | POST assigns another code | Controlled fictional fixture/mock POST response. | Save CHECK_CREATE and a known candidate UUID; hash/time unchanged. Later calls make no HTTP until the create is reviewed. | Pending FileMaker run |
+| SYNC-11 | Interrupted POST | Mock a handled HTTP_UNCERTAIN; separately inspect the crash-before-commit limitation. | Handled failure saves CHECK_CREATE. A crash/failed commit cannot persist that status; manual Exact reconciliation is required before restarting. | Pending FileMaker run |
+| SYNC-12 | One mapped update | Existing UUID, caller-selected record. | PUT managed values, GET once, then final metadata/status commit. | Pending FileMaker run |
+| SYNC-13 | Optional field clear | Use previously verified empty-string/null fixtures. | Readback normalizes explicit optional nulls; missing properties still fail. Unmapped Exact values are untouched. | Pending FileMaker run |
+| SYNC-14 | Concurrent CRM editing | Hold the API mock while another client tries to edit the same customer. | Other client remains locked out through lookup/write/readback, including OAuth credential-window activity. Editing becomes possible after final commit/revert. | Pending FileMaker run |
+| SYNC-15 | Hash and tag | Change an unmapped field, then a mapped field after lock release. | Unmapped change alone does not select work; mapped change makes the parent find it on the next run. | Pending FileMaker run |
+| SYNC-16 | Result save/commit failure | Mock native failure after successful Exact write. | Local metadata/status edits are reverted and the lock released. Framework log records failure; previous field value remains. Reconcile Exact before retrying. | Pending FileMaker run |
 
 ## `ExactAccountHash` and `tag_exact_outOfSync`
 
@@ -147,13 +163,16 @@ checks need no Exact writes. Test in a copy with fictional customer values.
 | ID | Setup and action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|
 | HASH-01 | Evaluate `ExactAccountHash ( "00123" ; "Café Test" ; "" ; "1234 AB" ; "Teststad" )` twice in Pro and once on Server. | Identical lowercase 64-character hexadecimal text in all evaluations. | Pending FileMaker run |
-| HASH-02 | Compare HASH-01 with code `"123"`, name `"café Test"`, a trailing space in Name and a change to each address field, one change at a time. | Each change produces a different hash. Significant zeroes, case and whitespace survive. | Pending FileMaker run |
+| HASH-02 | Compare HASH-01 with code `"123"`, name `"café Test"`, an internal extra space in Name and a change to each address field, one change at a time. | Each change produces a different hash. Significant zeroes, case and internal spaces survive. | Pending FileMaker run |
 | HASH-03 | Compare address/postcode pairs `"ab"`/`"c"` and `"a"`/`"bc"`; also compare an empty street with an empty postcode and test quotes, returns and non-ASCII text. | Boundaries and empty positions remain distinct; repeated identical input stays identical. | Pending FileMaker run |
 | HASH-04 | Populate the five CRM values from HASH-01, set a fictional nonempty exact_UUID and set exact_hash to HASH-01's result. Change one source field, then restore it. Clear UUID and hash separately. | Tag is 0 initially, 1 after change, 0 after restore; 1 whenever UUID or hash is missing. | Pending FileMaker run |
-| HASH-05 | With HASH-04 synchronized, change each financial global, exact_lastSync, an unrelated field and eligibility separately. | Hash and tag remain unchanged. Eligibility still independently blocks sync. A deliberate financial-default resync bypasses the unchanged-hash skip and verifies all settings. | Pending FileMaker run |
-| HASH-06 | Feed account-hash.calc the canonical five-string snapshot, then a normalized simulated GET of the same values. Repeat with an optional property absent and with a numeric Code. | Same hash for valid equivalent objects. Absent property or wrong type returns empty and blocks verification. Explicit optional GET null is normalized to empty before hashing; missing is never normalized to empty. | Pending FileMaker run |
+| HASH-05 | With HASH-04 synchronized, change each financial global, exact_lastSync, and an unrelated field separately. | Hash and tag remain unchanged. Only the parent selects work by tag. A deliberately supplied direct child call resends and verifies all settings. | Pending FileMaker run |
+| HASH-06 | Feed ExactAccountHash the canonical five-string snapshot, then the normalized GET values. Repeat with an optional property absent and with a numeric Code. | Same hash for valid equivalent objects. Absent property or wrong type returns empty and blocks verification. Explicit optional GET null is normalized to empty before hashing; missing is never normalized to empty. | Pending FileMaker run |
 | HASH-07 | Change the live CRM Name after freezing the snapshot. Verify the original snapshot against equivalent simulated GET data and save the original verified hash. | Tag remains 1 for the newer CRM data; no hash of the newly edited values is marked verified. | Pending FileMaker run |
 | HASH-08 | In a test copy, confirm same-table/storable dependencies and enable tag storage. Change each of its five source values and exact_hash/UUID. | Stored tag updates without a manual refresh or global dependency. If any source prevents storage, use an unstored tag and document its find cost. | Pending FileMaker run |
+
+| HASH-09 | Add leading/trailing ASCII spaces to each of the five HASH-01 inputs, separately and together. Include a padded Code and Name; repeat with an optional empty value replaced by spaces. | Same hash as the trimmed values. The tag stays 0 for surrounding-space-only changes after a verified sync. | Pending FileMaker run |
+| HASH-10 | In a fictional customer fixture, supply surrounding spaces in all five customer values and payment/VAT globals; inspect the request, then return equivalent trimmed readback (or padded Code/VAT/payment). | Outgoing strings are trimmed, leading code zeroes and internal spaces survive, readback verifies and the resulting tag is 0. Whitespace-only Code/Name or required globals fail local validation before HTTP. | Pending FileMaker run |
 
 ## Initial inventory and grouped verification
 
@@ -267,3 +286,101 @@ Let ( [
 ```
 
 Do not treat static lint, structural checks or Postman results as FileMaker execution evidence.
+
+## Account write and quota acceptance — 11 December 2026
+
+The revised scripts use one native lock and the plain-text status described in
+[the status contract](../README.md#exact_lastsyncresult-values). FileMaker runs
+remain **pending**. Install from the [guide](../scripts/REPLACE_INSTRUCTIONS.md#install-account-writes-and-the-server-batch).
+The child parameter is `Param.Make ( "{}" )`; it has no selection or force parameter.
+Use separately approved fictional customers for any live POST/PUT. Mock failure
+outcomes in a test copy and restore the real worker afterward.
+
+Execute the SYNC cases above and these quota/batch cases:
+
+| ID | Setup/action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| LIMIT-01 | Successful response has daily Remaining=0 with future Reset. | Apply the successful response locally; later HTTP is blocked before token acquisition. Customer lock is released on exit. | Pending |
+| LIMIT-02 | Minute Remaining=0 with/without reset, both zero, and unclassified 429. | Use reset or receipt+60000 ms; both use later deadline; unclassified 429 requires operator review. No sleep/pause/retry. | Pending |
+| LIMIT-03 | Same-session deadline elapses. | A later invocation may request again; fresh response updates observations. | Pending |
+| LIMIT-04 | First 401 carries exhausted quota. | Capture quota before auth recovery and block a second token/REST attempt. | Pending |
+| LIMIT-05 | New Server session. | Previous global is not inherited; first response learns quota. Runs stay serial. | Pending |
+| BATCH-01 | Several due records with the first/middle/last customer locked in another client. | Process the other records; complete successfully with accurate processed/locked counts. No HTTP or status write for locked rows. | Pending |
+| BATCH-02 | Unlock one of those records and invoke the parent again. | Tag remains 1 until verified; the next find includes it and it can now sync. | Pending |
+| BATCH-03 | Ordinary customer errors among successful/locked records (invalid Code/Name, duplicate code, verification mismatch). | Continue through every selected record. Parent returns ok=true/outcome=complete with accurate counts; do not turn these into parent errors. | Pending |
+| BATCH-04 | Quota already exhausted, or becomes exhausted before the next record. | Stop before invoking another child; return ok=true/outcome=limited and accumulated counts/limits. | Pending |
+| BATCH-05 | Parent layout/find/navigation failure. | Stop and return ok=false with the corresponding parent error. Earlier individual failures must not hide this batch error. | Pending |
+| BATCH-06 | Every child has an ordinary record-specific validation error. | Visit every selected record; complete with failed equal to the selected count. Critical shared errors use BATCH-07 instead. | Pending |
+| BATCH-07 | First child cannot obtain/refresh a token, or API rejects recovered authorization. | Exactly one child is invoked; parent returns ok=false/outcome=failed, failed=1 and error.code=SYNC.BLOCKED. No later record/API request. | Pending |
+| BATCH-08 | Mock worker TOKEN_RESULT_INVALID/HTTP_UNCERTAIN, or HTTP 401/403/502/503/504. | Critical classification stops before invoking the next child; preserved code/status identify the cause. | Pending |
+| BATCH-09 | Missing payment/VAT configuration, wrong context or failed result/metadata save/commit. | Stop after the first child with SYNC.BLOCKED. No later Exact write is attempted. | Pending |
+| BATCH-10 | Ordinary Exact customer validation returns HTTP 500. | Count the failed record and continue; do not treat every HTTP 500 as global service unavailability. | Pending |
+| STATUS-01 | Verified update/create. | Entire exact_lastSyncResult field equals OK, with no JSON wrapper or extra text. | Pending |
+| STATUS-02 | Handled validation/API failure. | Entire field equals FAILED; hash/time unchanged; details are in the framework log. | Pending |
+| STATUS-03 | Uncertain/unverified create; invoke again. | Entire field equals CHECK_CREATE. A known candidate UUID is retained. The next invocation makes no HTTP and requests reconciliation. | Pending |
+| STATUS-04 | Occupied record or failed native status commit. | Previous field value stays unchanged; no false claim of a newly saved status. A lock is an expected returned outcome, not a stored failure. | Pending |
+
+Payment and VAT come directly from the provided global fields and are not changed.
+No stored payload, result JSON, pending object or snapshot replay belongs to this
+implementation. Record sanitized observations only; static checks do not prove
+native FileMaker locking or real endpoint behavior.
+
+### Millisecond timing regression checks
+
+All FileMaker runs below remain pending. The active scripts use UTC **Unix
+milliseconds** for stored durations/deadlines and comparisons. Raw OAuth HTTP
+responses keep their documented seconds-based values. FetchAccounts is retired;
+do not run its historical cases for this implementation.
+
+| ID | Setup/action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| MS-01 | Read a valid old encrypted package without timeUnit, with obtained_at=1700000000, expires_in=600, expires_at=1700000600 and refreshNotBefore=1700000570. | Normalized values are 1700000000000, 600000, 1700000600000 and 1700000570000 with timeUnit=unixMilliseconds. Tokens unchanged. | Pending |
+| MS-02 | Read the same package already marked unixMilliseconds twice. | No multiplication or drift; values remain identical. Unknown timeUnit is rejected. | Pending |
+| MS-03 | Freeze current time immediately before/at obtained_at+570000, refreshNotBefore and expires_at. | Before threshold reuse valid token; at threshold renew; explicit future deadline still blocks renewal; expired/rejected token is never reused. | Pending |
+| MS-04 | Token response expires_in=600 and early refresh Retry-After=454. | Stored duration=600000 and expiry=receipt+600000; early deadline=receipt+454000. Missing Retry-After fallback=Max(expiry, receipt+60000). | Pending |
+| MS-05 | Quota Remaining=0 with reset=1796947200000. | Store that reset unchanged; block before it, allow at/after it. | Pending |
+
+| ID | Setup/action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| MS-06 | Evaluate FileMakerToUnixMs(GetAsNumber(Timestamp(Date(1;1;1970);Time(0;0;0)))*1000), then the same input+1. | 0 and 1 Unix milliseconds; no unit conversion or precision loss. | Pending |
+| MS-07 | Inspect all active quota/OAuth comparisons. | Current time comes from FileMakerToUnixMs(Get(CurrentTimeUTCMilliseconds)); no inline epoch constants or division by 1000. | Pending |
+
+### Offline batch-flow verification
+
+The updated batch XML was executed in an offline control-flow harness with mocked
+FileMaker/framework primitives and child responses. Six scenarios passed: mixed
+success/failure/locked results, all children failing, quota reached before the next
+record, quota already exhausted, an empty find, and navigation failure after a
+child failure. Normal record failures did not populate parent error state; a
+navigation failure did. Selected layout and child/logger references were preserved.
+This verifies aggregation/control flow only; native FileMaker execution remains
+pending in the BATCH cases above.
+
+### Critical-error offline regression verification
+
+Twenty-four mocked XML-flow cases passed after adding critical classification:
+the six existing batch-flow cases, each of the four auth/token/transport worker
+codes, HTTP 401/403/502/503/504, four shared configuration/context/persistence
+codes, four ordinary record error codes, and an Exact business-validation HTTP
+500. Each critical case invoked only the first child and returned SYNC.BLOCKED;
+ordinary record failures and lock outcomes continued. This remains offline
+control-flow evidence, not native FileMaker or live OAuth/API execution.
+
+### Verification field projection
+
+The account worker's verification GET now sends a query object with `$select`:
+`ID,Code,Name,AddressLine1,Postcode,City,PaymentConditionSales,GLAccountSales,SalesVATCode,IsSales`.
+This GET runs only after PUT. POST uses its returned account object directly, including Status C, and makes no follow-up GET. Both paths share the customer hash, identity and financial/sales checks.
+Static field-coverage/FMLint checks passed; the projected request still needs its
+Postman/FileMaker readback check. Earlier successful unprojected GETs are not
+recorded as proof of this exact projection.
+
+11 December 2026 offline checks: XML lint has no errors; call-guard inspection confirms linked PUT uses two calls, new POST uses two calls, and a missing UUID resolved by lookup followed by PUT uses three. POST skips the GET branch even when its response exhausts quota; the shared verifier still checks its account data. Response capture and the single lock/final commit are preserved. Native FileMaker execution of this revision is pending.
+
+| ID | Setup/action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
+| SELECT-01 | Inspect the verification request after a designated PUT, then run its GET with the same `$select` in Postman/FileMaker. | Only the ten listed account properties are requested; d remains the single account object; verification can finish. Server-generated metadata is permitted. | Pending |
+| SELECT-02 | Inspect/run verification after a designated POST. | Only lookup GET and POST are sent; verify the returned d object, including Status C, then save UUID/hash/time/OK without another API request. | Pending |
+| SELECT-03 | Mock a successful POST whose rate headers report zero remaining calls. | Verify its returned account and save OK without calling the API again. No minimum-two-calls check is introduced. | Pending |
+| SELECT-04 | Mock POST 201 with a missing/mismatched returned Code, Name, address, settings or Status; separately omit ID. | No fallback GET or POST retry. Incomplete/mismatched account data saves CHECK_CREATE and a known UUID where available, keeping verified hash/time unchanged; missing ID raises CREATE_UNCERTAIN. | Pending |
+| SELECT-05 | Mock PUT 204 followed by GET 200 with matching account data; separately block the GET on quota. | PUT still uses GET verification. Matching data saves OK; blocked GET keeps the previous hash/time and saves FAILED. | Pending |

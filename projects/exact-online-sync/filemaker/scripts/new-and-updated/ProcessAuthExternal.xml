@@ -33,30 +33,7 @@
   <Step enable="False" id="61" name="Insert Text">
     <SelectAll state="False"/>
     <DisableStepCollapsed state="False"/>
-    <Text>ProcessAuthExternal
-PURPOSE: Dispatch Exact browser callbacks while preserving the original Google callback result.
-	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
-	Context
-			- FileMaker Pro or Server, unless the section below restricts execution.
-	Parameters (text)
-			- Raw fmp callback text for GoogleOauthResponseVars. Exact callbacks carry state and optional code.
-
-	Example
-			&lt;fmp callback text&gt;
-
-	Result (JSON)
-			- Exact: data.provider "exact", data.outcome "authorized" or "cancelled".
-			- Google: existing callback result.
-
-	Example
-			{ "schemaVersion": 1, "ok": true, "data": { "provider": "exact", "outcome": "cancelled" }, "error": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
-	Notes
-			- Plaintext parameters/results: sanitize snapshots before logging.
-	History
-			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text>
+    <Text>ProcessAuthExternal&#13;PURPOSE: Dispatch Exact browser callbacks while preserving the original Google callback result.&#13;&#9;Requires&#13;&#9;&#9;&#9;- Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;&#9;Context&#13;&#9;&#9;&#9;- FileMaker Pro or Server, unless the section below restricts execution.&#13;&#9;Parameters (text)&#13;&#9;&#9;&#9;- Raw fmp callback text for GoogleOauthResponseVars. Exact callbacks carry state and optional code.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;&lt;fmp callback text&gt;&#13;&#13;&#9;Result (JSON)&#13;&#9;&#9;&#9;- Exact: data.provider "exact", data.outcome "authorized" or "cancelled".&#13;&#9;&#9;&#9;- Google: existing callback result.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "schemaVersion": 1, "ok": true, "data": { "provider": "exact", "outcome": "cancelled" }, "error": {} }&#13;&#9;Errors:&#13;&#9;&#9;&#9;Returned in error.code when ok=false.&#13;&#9;&#9;&#9;- INVALID_CALLBACK: Could not parse the OAuth callback.&#13;&#9;&#9;&#9;- EXACT_SESSION_REQUIRED: Use the initiating FileMaker Pro session.&#13;&#9;&#9;&#9;- INVALID_PENDING_STATE: The Exact callback does not match the initiating session.&#13;&#9;&#9;&#9;- EXACT.EXCHANGE_FAILED: Exact authorization could not be completed.&#13;&#9;&#9;&#9;- EXACT_OUTCOME_INVALID: The exchange script did not confirm a saved token pair.&#13;&#13;&#9;Notes&#13;&#9;&#9;&#9;- Plaintext parameters/results: sanitize snapshots before logging.&#13;&#9;History&#13;&#9;&#9;&#9;- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.</Text>
     <Field>$README</Field>
   </Step>
   <Step enable="True" id="85" name="Allow User Abort">

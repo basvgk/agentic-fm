@@ -1,0 +1,472 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="False" id="61" name="Insert Text">
+    <SelectAll state="False"/>
+    <DisableStepCollapsed state="False"/>
+    <Text>Exact.Account.SyncPending&#13;PURPOSE:&#13;&#9;Server entry point: find due customers and call the same one-record sync serially.&#13;Requires:&#13;&#9;FileMakerToUnixMs, ExactAccountHash, Error.Safe and the installed error framework/OAuth workers.&#13;&#9;Layout and child script are selected. Run one batch at a time; no overlapping schedules.&#13;Context:&#13;&#9;Server schedule/PSOS session. Select a dedicated layout based on T02_KLANTEN.&#13;&#9;Call chain: SyncPending &gt; Sync &gt; Exact.API.Request &gt; OAuth workers.&#13;&#9;The shared API worker checks and writes $$EXACT.API.LIMITS before/after each REST attempt.&#13;&#9;An exhausted limit returns immediately; no script waits or pauses.&#13;&#9;Parameters (JSON via Param.Make):&#13;&#9;&#9;&#9;- Required: none. Optional: none. Sync reads the provided payment/VAT global fields directly.&#13;&#13;&#9;Example:&#13;&#9;&#9;&#9;{}&#13;&#13;&#9;Result (JSON via Response.Make):&#13;&#9;&#9;&#9;- schemaVersion (number): 1; ok (boolean): batch-level success, not success of every customer.&#13;&#9;&#9;&#9;- error (object): batch-level error only; individual customer errors stay in their own logs.&#13;&#9;&#9;&#9;- data.outcome ("complete" | "limited" | "failed"): finished all selected records, quota stop, or batch error.&#13;&#9;&#9;&#9;- data.processed (number): verified customers.&#13;&#9;&#9;&#9;- data.locked (number): busy records skipped for a later invocation.&#13;&#9;&#9;&#9;- data.failed (number): failed child calls, including a critical failure that stops the batch.&#13;&#9;&#9;&#9;- data.limits (object): the current unencrypted session quota observations.&#13;&#13;&#9;Example:&#13;&#9;&#9;&#9;{"schemaVersion":1,"ok":true,"data":{"outcome":"complete","processed":0,&#13;&#9;&#9;&#9; "locked":0,"failed":0,"limits":{}},"error":{}}&#13;Errors:&#13;&#9;Returned in error.code when ok=false; these stop the batch.&#13;&#9;- LAYOUT_FAILED: Could not open the selected KLANTEN layout.&#13;&#9;- FIND_FAILED: Could not find due customers; native 401 (no records) is a normal complete result.&#13;&#9;- NAVIGATION_FAILED: Could not navigate to the first or next due customer.&#13;&#9;- SYNC.BLOCKED: Shared authentication/connection/configuration failure, or sync-result persistence failed.&#13;&#13;Notes:&#13;&#9;Payment/VAT global fields must contain their intended values in this Server session. No automatic retry, sleep, schedule creation or overlapping runs.&#13;&#9;Continues after locks and ordinary record errors. Stops on quota, critical child failures or parent errors.&#13;&#9;complete with failed&gt;0 is a successful traversal with individual failures; it is not an all-record success.&#13;&#9;limited is an expected quota stop and returns ok=true unless a separate batch error occurred.&#13;&#9;The child logs its own error. Only a critical child failure creates the parent SYNC.BLOCKED error.&#13;&#9;Critical: unavailable auth/token, HTTP 401/403/502/503/504, uncertain transport, shared configuration/context, or save/commit failure.&#13;&#9;Ordinary: invalid Code/Name, duplicate lookup, verification mismatch or other record-specific failure.&#13;&#9;Quota is handled separately through the shared limits object and returns limited, not SYNC.BLOCKED.&#13;&#9;$$EXACT.API.LIMITS belongs to this Server session and is returned for reporting.&#13;History:&#13;&#9;BGK 2026-12-11 - Account writes, verification and session quota handling; static validation only.</Text>
+    <Field>$README</Field>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="85" name="Allow User Abort">
+    <Set state="False"/>
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="86" name="Set Error Capture">
+    <Set state="True"/>
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$params</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Trace.Init]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["{}"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$context</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeParameter</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[""]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$safeChildResponseData</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[0]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$processed</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[0]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$locked</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[0]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$failed</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["failed"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$outcome</Name>
+  </Step>
+  <Step enable="True" id="71" name="Loop">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <FlushType value="Always"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Configure the server session</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Select the direct KLANTEN layout and child. Sync reads the existing payment/VAT global fields without changing them.</Text>
+  </Step>
+  <Step enable="True" id="6" name="Go to Layout">
+    <DisableStepCollapsed state="False"/>
+    <LayoutDestination value="SelectedLayout"/>
+    <Layout id="126" name="T02a_Klanten | TABLE"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "LAYOUT_FAILED" ; "Could not open the KLANTEN sync layout." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Find due customers</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Find only tag_exact_outOfSync=1; there is no separate eligibility field.</Text>
+  </Step>
+  <Step enable="True" id="22" name="Enter Find Mode">
+    <DisableStepCollapsed state="False"/>
+    <Pause state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="76" name="Set Field">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[1]]></Calculation>
+    <Field table="T02_KLANTEN" id="119" name="tag_exact_outOfSync"/>
+  </Step>
+  <Step enable="True" id="28" name="Perform Find">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[FMError.GetCode = 401]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[FMError.Clear]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["complete"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$outcome</Name>
+  </Step>
+  <Step enable="True" id="69" name="Else">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "FIND_FAILED" ; "Could not find due customers." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="16" name="Go to Record/Request/Page">
+    <NoInteract state="True"/>
+    <DisableStepCollapsed state="False"/>
+    <RowPageLocation value="First"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[FMError.Set]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Error.Safe ( "NAVIGATION_FAILED" ; "Could not navigate to the first due customer." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Sync serially until complete or blocked</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>The API worker checks quota before every request, including verification and authentication recovery.</Text>
+  </Step>
+  <Step enable="True" id="71" name="Loop">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <FlushType value="Always"/>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[Case ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; JSONGetElement ( $$EXACT.API.LIMITS ; "operatorPause" ) or JSONGetElement ( $$EXACT.API.LIMITS ; "blockedUntil" ) > FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ; False )]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["limited"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$outcome</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="1" name="Perform Script">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Param.Make ( "{}" )]]></Calculation>
+    <Script id="1350" name="Exact.Account.Sync"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[Response.Capture]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$r</Name>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not Response.IsOK]]></Calculation>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>Count the failed record. Stop for shared/systemic failures; continue for ordinary record errors.</Text>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[$failed + 1]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$failed</Name>
+  </Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[Let ( [
+	~recordCode = Response.GetErrorCode ;
+	~apiCode = JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ;
+	~httpStatus = JSONGetElement ( Response.GetError ; "context.httpStatus" )
+] ;
+	not IsEmpty ( FilterValues ( "CONFIGURATION_REQUIRED¶WRONG_CONTEXT¶SAVE_FAILED¶COMMIT_FAILED" ; ~recordCode ) )
+	or not IsEmpty ( FilterValues ( "AUTH.TOKEN_FAILED¶AUTHORIZATION_REQUIRED¶TOKEN_RESULT_INVALID¶HTTP_UNCERTAIN" ; ~apiCode ) )
+	or not IsEmpty ( FilterValues ( "401¶403¶502¶503¶504" ; GetAsText ( ~httpStatus ) ) )
+)]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( $context ;
+	[ "childErrorCode" ; Response.GetErrorCode ; JSONString ] ;
+	[ "apiErrorCode" ; JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ; JSONString ] ;
+	[ "httpStatus" ; GetAsNumber ( JSONGetElement ( Response.GetError ; "context.httpStatus" ) ) ; JSONNumber ]
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "SYNC.BLOCKED" ; "Sync cannot continue after a shared authentication, connection, configuration or persistence failure." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[$processed + ( JSONGetElement ( Response.GetData ; "outcome" ) = "synced" )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$processed</Name>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[$locked + ( JSONGetElement ( Response.GetData ; "outcome" ) = "locked" )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$locked</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Get ( RecordNumber ) = Get ( FoundCount )]]></Calculation>
+  </Step>
+  <Step enable="True" id="16" name="Go to Record/Request/Page">
+    <NoInteract state="True"/>
+    <Exit state="True"/>
+    <DisableStepCollapsed state="False"/>
+    <RowPageLocation value="Next"/>
+  </Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[FMError.Set]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "NAVIGATION_FAILED" ; "Could not navigate to the required due customer." ; "" ; $context ; $safeParameter ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
+  <Step enable="True" id="70" name="End If"/>
+  <Step enable="True" id="73" name="End Loop">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( Error.Get ) or $outcome = "limited"]]></Calculation>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA["complete"]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$outcome</Name>
+  </Step>
+  <Step enable="True" id="72" name="Exit Loop If">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[True]]></Calculation>
+  </Step>
+  <Step enable="True" id="73" name="End Loop">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="141" name="Set Variable">
+    <DisableStepCollapsed state="False"/>
+    <Value>
+      <Calculation><![CDATA[JSONSetElement ( "{}" ; [ "outcome" ; $outcome ; JSONString ] ; [ "processed" ; $processed ; JSONNumber ] ; [ "locked" ; $locked ; JSONNumber ] ; [ "failed" ; $failed ; JSONNumber ] ; [ "limits" ; If ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; $$EXACT.API.LIMITS ; "{}" ) ; JSONObject ] )]]></Calculation>
+    </Value>
+    <Repetition>
+      <Calculation><![CDATA[1]]></Calculation>
+    </Repetition>
+    <Name>$data</Name>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+  </Step>
+  <Step enable="False" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>MARK: Cleanup and return</Text>
+  </Step>
+  <Step enable="True" id="89" name="# (comment)">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Text>The child releases its own record lock. Include locked customers in the batch summary.</Text>
+  </Step>
+  <Step enable="True" id="68" name="If">
+    <DisableStepCollapsed state="False"/>
+    <Restore state="False"/>
+    <Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation>
+  </Step>
+  <Step enable="True" id="164" name="Perform Script on Server">
+    <WaitForCompletion state="False"/>
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Error.Get]]></Calculation>
+    <Script id="1330" name="(94000) Creeer foutmelding"/>
+  </Step>
+  <Step enable="True" id="70" name="End If">
+    <DisableStepCollapsed state="False"/>
+  </Step>
+  <Step enable="True" id="103" name="Exit Script">
+    <DisableStepCollapsed state="False"/>
+    <Calculation><![CDATA[Response.Make ( $data )]]></Calculation>
+  </Step>
+</fmxmlsnippet>

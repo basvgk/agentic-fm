@@ -4,7 +4,7 @@
 // Insert Text [ Target: $README ; “Exact.OAuth.EnsureToken
 PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only when needed.
 	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+			- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.
 	Context
 			- FileMaker Pro or Server, unless the section below restricts execution.
 	Parameters (JSON)
@@ -18,8 +18,17 @@ PURPOSE: Select an access token for Exact.API.Request and call RefreshToken only
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"accessToken\": \"<token>\" }, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- INVALID_PARAMETER: Expected an empty request object or a nonempty string rejectedAccessToken.
+			- AUTHORIZATION_REQUIRED: Session requires reauthorization or the saved token package is missing,
+			  unreadable or invalid.
+			- CREDENTIAL_FIND_FAILED: Could not enter Find mode, set the credential-account criterion, or find its
+			  Users record.
+			- CREDENTIAL_RECORD_INVALID: The stable key must identify exactly one Users record.
+			- TOKEN_DEFERRED: Exact has deferred refresh and there is no usable access token.
+			- TOKEN.REFRESH_FAILED: Could not renew the Exact access token.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History
@@ -35,7 +44,7 @@ Set Variable [ $safeChildResponseData ; Value: "" ]
 Set Variable [ $key ; Value: EncryptionKey ]
 Set Variable [ $scheduledAccount ; Value: "[server]" ]
 Loop
-    
+
     # ────────────────────────────────────────
     // # MARK: Check the request
     # A normal API call passes an empty object. Only API authentication recovery supplies the rejected token.
@@ -60,13 +69,32 @@ Loop
         Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "A previous token request left this session without a confirmed credential." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # ────────────────────────────────────────
     // # MARK: Read cache or record
     # A valid session cache avoids the Users record. Recovery reloads once to look for a newer pair. Validate the saved package once; unreadable credentials require authorization.
     Set Variable [ $package ; Value: CryptDecryptBase64 ( $$EXACT.OAUTH.TOKEN ; $key ) ]
     Set Variable [ $hasLoadedPackage ; Value: False ]
     Loop
+        # Convert legacy second-based packages only here. All later comparisons and saved packages use Unix milliseconds.
+        Set Variable [ $package ; Value: Let ( [
+	~legacy = JSONGetElementType ( $package ; "" ) = JSONObject
+		and JSONGetElementType ( $package ; "timeUnit" ) = 0 ;
+	~normalized = Case ( ~legacy ;
+		JSONSetElement ( $package ;
+			[ "timeUnit" ; "unixMilliseconds" ; JSONString ] ;
+			[ "obtained_at" ; JSONGetElement ( $package ; "obtained_at" ) * 1000 ; JSONNumber ] ;
+			[ "expires_at" ; JSONGetElement ( $package ; "expires_at" ) * 1000 ; JSONNumber ] ;
+			[ "expires_in" ; JSONGetElement ( $package ; "expires_in" ) * 1000 ; JSONNumber ]
+		) ;
+		$package
+	)
+] ;
+	Case ( ~legacy and JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
+		JSONSetElement ( ~normalized ; "refreshNotBefore" ; JSONGetElement ( $package ; "refreshNotBefore" ) * 1000 ; JSONNumber ) ;
+		~normalized
+	)
+) ]
         Set Variable [ $isPackageValid ; Value: Let ( [
 	~obtained = JSONGetElement ( $package ; "obtained_at" ) ;
 	~lifetime = JSONGetElement ( $package ; "expires_in" ) ;
@@ -74,6 +102,7 @@ Loop
 	~deadline = JSONGetElement ( $package ; "refreshNotBefore" )
 ] ;
 	JSONGetElementType ( $package ; "" ) = JSONObject and
+	Exact ( JSONGetElement ( $package ; "timeUnit" ) ; "unixMilliseconds" ) and
 	not IsEmpty ( JSONGetElement ( $package ; "access_token" ) ) and
 	not IsEmpty ( JSONGetElement ( $package ; "refresh_token" ) ) and
 	Exact ( Lower ( JSONGetElement ( $package ; "token_type" ) ) ; "bearer" ) and
@@ -89,7 +118,7 @@ Loop
             Exit Loop If [ True ]
         End If
         # After the single record load, the next iteration either accepts the package or stops. Never repeat the find.
-        
+
         # ────────────────────────────────────────
         // # MARK: Find the Users credential record
         # Use the dedicated layout to preserve the caller’s found set. The first Set Field sets a find criterion.
@@ -122,12 +151,13 @@ Loop
     End Loop
     Close Window [ Name: $windowName ; Current file ]
     Exit Loop If [ not IsEmpty ( Error.Get ) ]
-    
+
     # ────────────────────────────────────────
     // # MARK: Use or renew the access token
     # Expiry and an API rejection can trigger early renewal. An explicit deadline from Exact always takes precedence.
-    Set Variable [ $now ; Value: Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800 ]
-    Set Variable [ $isUnexpired ; Value: $now < JSONGetElement ( $package ; "expires_at" ) ]
+    # Use FileMakerToUnixMs for the current Unix-millisecond clock; epoch conversion belongs to the CF.
+    Set Variable [ $nowMs ; Value: FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ]
+    Set Variable [ $isUnexpired ; Value: $nowMs < JSONGetElement ( $package ; "expires_at" ) ]
     # If another session already saved a different, unexpired token, return it for the API retry without a token POST.
     If [ $isUnexpired and not IsEmpty ( $rejectedToken ) and
 not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) ) ]
@@ -136,14 +166,14 @@ not Exact ( $rejectedToken ; JSONGetElement ( $package ; "access_token" ) ) ]
     End If
     # Keep the current token before the nominal 570-second refresh point if the API has not rejected it.
     If [ $isUnexpired and IsEmpty ( $rejectedToken ) and
-$now < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
-	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570 ) ]
+$nowMs < Case ( JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber ;
+	JSONGetElement ( $package ; "refreshNotBefore" ) ; JSONGetElement ( $package ; "obtained_at" ) + 570000 ) ]
         Set Variable [ $data ; Value: JSONSetElement ( "{}" ; "accessToken" ; JSONGetElement ( $package ; "access_token" ) ; JSONString ) ]
         Exit Loop If [ True ]
     End If
     # If the existing token is unusable, wait only when Exact explicitly assigned a future Retry-After deadline.
     If [ JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
-$now < JSONGetElement ( $package ; "refreshNotBefore" ) ]
+$nowMs < JSONGetElement ( $package ; "refreshNotBefore" ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_DEFERRED" ; "Exact has deferred refresh and there is no usable access token." ; "Exact Online renewal is deferred. Try again after the refresh deadline." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If

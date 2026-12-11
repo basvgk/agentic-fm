@@ -4,7 +4,7 @@
 // Insert Text [ Target: $README ; “Exact.OAuth.TokenRequest
 PURPOSE: Private shared token POST and save for ExchangeCode and RefreshToken.
 	Requires
-			- Error.Safe and the existing framework custom functions; bind marked targets before use.
+			- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.
 	Context
 			- FileMaker Pro or Server, unless the section below restricts execution.
 	Parameters (JSON)
@@ -17,12 +17,28 @@ PURPOSE: Private shared token POST and save for ExchangeCode and RefreshToken.
 
 	Result (JSON)
 			- data.outcome (\"authorized\" | \"refreshed\" | \"deferred\"): saved token state.
-			- data.accessToken (string) and data.expiresAt (number): refresh grant only.
+			- data.accessToken (string) and data.expiresAt (number, Unix milliseconds): refresh grant only.
 
 	Example
 			{ \"schemaVersion\": 1, \"ok\": true, \"data\": { \"outcome\": \"authorized\" }, \"error\": {} }
-	Errors
-			- See Error.Safe calls below for stable codes and actionable user messages.
+	Errors:
+			Returned in error.code when ok=false.
+			- INVALID_PARAMETER: Unsupported grant, missing required code/package, or grant unavailable in this
+			  session.
+			- CREDENTIAL_FIND_FAILED: Could not enter Find mode, set the credential-account criterion, or find its
+			  Users record.
+			- CREDENTIAL_RECORD_INVALID: The stable key must identify exactly one Users record.
+			- TOKEN_OPERATION_UNCERTAIN: The Exact token request did not complete with a confirmed response.
+			- TOKEN_RESPONSE_INVALID: Exact returned an incomplete token pair. Do not retry the exchange blindly.
+			- AUTHORIZATION_REQUIRED: Exact rejected the authorization grant or stored refresh token; authorize
+			  again.
+			- TOKEN_SERVICE_FAILED: Exact did not complete token renewal.
+			- TOKEN_REQUEST_REJECTED: Exact rejected the token request. Check the client configuration and the
+			  grant.
+			- TOKEN_RESPONSE_UNEXPECTED: Unexpected HTTP status from the token endpoint.
+			- TOKEN_SAVE_FAILED: Could not encrypt/verify, write or commit the token package; require
+			  reauthorization.
+
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History
@@ -40,10 +56,10 @@ Set Variable [ $key ; Value: EncryptionKey ]
 Set Variable [ $clientId ; Value: ExactOAuthClientId ]
 Set Variable [ $clientSecret ; Value: ExactOAuthClientSecret ]
 Loop
-    
+
     # ────────────────────────────────────────
     // # MARK: Prepare the exchange
-    
+
     # The two entry scripts provide different grants. They share the Exact app configuration, HTTP response validation and one record commit.
     Set Variable [ $payload ; Value: Param.Payload ]
     Set Variable [ $grant ; Value: JSONGetElement ( $payload ; "grant" ) ]
@@ -87,16 +103,16 @@ Loop
     If [ (
 	not $isRefresh and
 	(
-		not Exact( LeftWords( Get( ApplicationVersion ); 1 ); "Pro" ) or 
+		not Exact( LeftWords( Get( ApplicationVersion ); 1 ); "Pro" ) or
 		IsEmpty( JSONGetElement( $payload; "code" ) )
 	)
-) 
+)
 
 or
 
 (
 	$isRefresh and(
-		$$EXACT.OAUTH.REAUTHORIZE or 
+		$$EXACT.OAUTH.REAUTHORIZE or
 		IsEmpty(JSONGetElement( $package; "refresh_token" )
 		)
 	)
@@ -104,13 +120,13 @@ or
         Set Variable [ $r ; Value: Error.Safe ( "INVALID_PARAMETER" ; "The grant is not available in this session." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # ────────────────────────────────────────
     // # MARK: Find the Users credential record
     # Use the dedicated layout to preserve the caller’s found set. The first Set Field sets a find criterion.
     Set Variable [ $windowName ; Value: Get ( UUID ) ]
     New Window [ Style: Document ; Controls: Toolbars, Menu Bar, Close, Minimize, Maximize, Resize ; Name: $windowName ; Layout: "T03_USERS | TABLE" ]
-    
+
     Enter Find Mode [ Pause: Off ]
     If [ FMError.Set ]
         Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_FIND_FAILED" ; "Could not enter Find mode in the credential window." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
@@ -131,7 +147,7 @@ or
         Set Variable [ $r ; Value: Error.Safe ( "CREDENTIAL_RECORD_INVALID" ; "The stable key must identify exactly one Users record." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # ────────────────────────────────────────
     // # MARK: Send the token POST
     # Find the storage record before exchanging a one-time credential. The record stays unedited until there is a confirmed change to save.
@@ -159,7 +175,7 @@ Case (
     If [ FMError.Set ]
         Set Variable [ $nativeCode ; Value: FMError.GetCode ]
     End If
-    Set Variable [ $receivedAt ; Value: Floor ( Get ( CurrentTimeUTCMilliseconds ) / 1000 ) - 62135596800 ]
+    Set Variable [ $receivedAtMs ; Value: FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ]
     Set Variable [ $normalizedHeaders ; Value: Substitute ( $headers ; [ Char ( 13 ) & Char ( 10 ) ; ¶ ] ; [ Char ( 10 ) ; ¶ ] ) ]
     Set Variable [ $finalHeaders ; Value: While (
 	[ ~lineNo = ValueCount ( $normalizedHeaders ) ; ~start = 0 ] ;
@@ -192,8 +208,8 @@ Case (
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_OPERATION_UNCERTAIN" ; "The Exact token request did not complete with a confirmed response." ; "Exact Online token renewal could not be confirmed. Start authorization again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
-    
+
+
     # ────────────────────────────────────────
     // # MARK: Classify the token response
     # HTTP 200 means Exact issued tokens. HTTP 400 has different meanings depending on its Reason header and OAuth error body.
@@ -208,14 +224,14 @@ Let ( [
 	( ~reasonPosition = 0 and Exact ( $oauthError ; "access_denied" ) and
 		PatternCount ( ~description ; "access_token not expired" ) > 0 )
 ) ]
-    # A 200 response must contain both nonempty tokens, Bearer type and a positive whole-number lifetime. A malformed 200 may already have rotated the credential.
+    # A 200 response must contain both nonempty tokens, Bearer type and a positive lifetime; convert the API seconds to milliseconds at this boundary. A malformed 200 may already have rotated the credential.
     If [ $httpStatus = 200 ]
-        Set Variable [ $lifetime ; Value: GetAsNumber ( JSONGetElement ( $tokenBody ; "expires_in" ) ) ]
+        Set Variable [ $lifetimeMs ; Value: GetAsNumber ( JSONGetElement ( $tokenBody ; "expires_in" ) ) * 1000 ]
         If [ JSONGetElementType ( $tokenBody ; "" ) ≠ JSONObject or
 IsEmpty ( JSONGetElement ( $tokenBody ; "access_token" ) ) or
 IsEmpty ( JSONGetElement ( $tokenBody ; "refresh_token" ) ) or
 not (JSONGetElement ( $tokenBody ; "token_type" ) = "bearer") or
-$lifetime ≤ 0 ]
+$lifetimeMs ≤ 0 ]
             Set Variable [ $r ; Value: Error.Safe ( "TOKEN_RESPONSE_INVALID" ; "Exact returned an incomplete token pair. Do not retry the exchange blindly." ; "The token exchange could not be confirmed. Start Exact Online authorization again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
@@ -223,12 +239,13 @@ $lifetime ≤ 0 ]
 	[ "access_token" ; JSONGetElement ( $tokenBody ; "access_token" ) ; JSONString ] ;
 	[ "refresh_token" ; JSONGetElement ( $tokenBody ; "refresh_token" ) ; JSONString ] ;
 	[ "token_type" ; "Bearer" ; JSONString ] ;
-	[ "expires_in" ; $lifetime ; JSONNumber ] ;
-	[ "obtained_at" ; $receivedAt ; JSONNumber ] ;
-	[ "expires_at" ; $receivedAt + $lifetime ; JSONNumber ]
+	[ "timeUnit" ; "unixMilliseconds" ; JSONString ] ;
+	[ "expires_in" ; $lifetimeMs ; JSONNumber ] ;
+	[ "obtained_at" ; $receivedAtMs ; JSONNumber ] ;
+	[ "expires_at" ; $receivedAtMs + $lifetimeMs ; JSONNumber ]
 ) ]
-        
-        
+
+
         # HTTP 400 with TooEarlyToRefreshTokens or the observed access_denied description is a timing refusal. Keep the pair and save the next allowed refresh time.
     Else If [ $earlyRefresh ]
         Set Variable [ $$EXACT.OAUTH.REAUTHORIZE ; Value: False ]
@@ -242,15 +259,15 @@ $lifetime ≤ 0 ]
         # Retry-After is a delay in seconds. If absent or invalid, retain a future saved deadline or wait until expiry or 60 seconds, whichever is later.
         Set Variable [ $deadline ; Value: Case (
 	not IsEmpty ( $retryAfter ) and Exact ( Filter ( $retryAfter ; $digits ) ; $retryAfter ) ;
-		$receivedAt + GetAsNumber ( $retryAfter ) ;
+		$receivedAtMs + GetAsNumber ( $retryAfter ) * 1000 ;
 	JSONGetElementType ( $package ; "refreshNotBefore" ) = JSONNumber and
-	JSONGetElement ( $package ; "refreshNotBefore" ) > $receivedAt ;
+	JSONGetElement ( $package ; "refreshNotBefore" ) > $receivedAtMs ;
 		JSONGetElement ( $package ; "refreshNotBefore" ) ;
-	Max ( JSONGetElement ( $package ; "expires_at" ) ; $receivedAt + 60 )
+	Max ( JSONGetElement ( $package ; "expires_at" ) ; $receivedAtMs + 60000 )
 ) ]
         Set Variable [ $package ; Value: JSONSetElement ( $package ; "refreshNotBefore" ; $deadline ; JSONNumber ) ]
-        
-        
+
+
         # HTTP 400 invalid_grant is the observed expired or invalid grant response. A rejected code needs a new attempt. A rejected saved refresh token needs manual authorization.
     Else If [ $httpStatus = 400 and Exact ( $oauthError ; "invalid_grant" ) ]
         Set Variable [ $context ; Value: JSONSetElement ( $context ; "CURLresponseError" ; "invalid_grant" ; JSONString ) ]
@@ -266,37 +283,37 @@ $lifetime ≤ 0 ]
             Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "Exact rejected the authorization grant." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
-        
-        
+
+
         # HTTP 429 and 5xx indicate throttling or a service error. Stop this call and preserve the saved pair. Never retry the POST within this call.
     Else If [ $httpStatus = 429 or $httpStatus ≥ 500 ]
         Set Variable [ $$EXACT.OAUTH.REAUTHORIZE ; Value: False ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_SERVICE_FAILED" ; "Exact did not complete token renewal." ; "Exact Online is temporarily unavailable. Try again later." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
-        
-        
+
+
         # Other 4xx responses reject the request. Preserve the record and report the recognized OAuth code for diagnosis.
     Else If [ $httpStatus ≥ 400 ]
         Set Variable [ $$EXACT.OAUTH.REAUTHORIZE ; Value: False ]
-        Set Variable [ $context ; Value: JSONSetElement ( $context ; 
+        Set Variable [ $context ; Value: JSONSetElement ( $context ;
 ["CURLresponseError" ; $oauthError ; JSONString];
 ["CURLresponseErrorDescription" ; $oauthErrorDescription ; JSONString]
  ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_REQUEST_REJECTED" ; "Exact rejected the token request. Check the client configuration and the grant." ; "Exact Online rejected the request. Check the connection settings or start authorization again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
-        
-        
+
+
         # Other 2xx or 3xx statuses do not confirm a token response. Leave this session blocked and require a fresh authorization.
         # // Else
     Else
-        Set Variable [ $context ; Value: JSONSetElement ( $context ; 
+        Set Variable [ $context ; Value: JSONSetElement ( $context ;
 ["CURLresponseError" ; $oauthError ; JSONString];
 ["CURLresponseErrorDescription" ; $oauthErrorDescription ; JSONString]
  ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_RESPONSE_UNEXPECTED" ; "Unexpected HTTP status from the token endpoint." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     # ────────────────────────────────────────
     // # MARK: Save the confirmed change
     # Commit a replacement pair, an early-refresh deadline, or the removal of the rejected pair. A failed commit invalidates the session cache.
@@ -310,7 +327,7 @@ not Exact ( CryptDecryptBase64 ( $encryptedPackage ; $key ) ; $package ) ) ]
         Exit Loop If [ True ]
     End If
     Set Variable [ $$EXACT.OAUTH.TOKEN ; Value: $encryptedPackage ]
-    
+
     Set Field [ T03_USERS::exactAuthData ; $encryptedPackage ]
     If [ FMError.Set ]
         Set Variable [ $$EXACT.OAUTH.TOKEN ; Value: "" ]
@@ -323,7 +340,7 @@ not Exact ( CryptDecryptBase64 ( $encryptedPackage ; $key ) ; $package ) ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_SAVE_FAILED" ; "Could not commit the encrypted package." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
-    
+
     If [ $clearRejectedPackage ]
         Set Variable [ $r ; Value: Error.Safe ( "AUTHORIZATION_REQUIRED" ; "Exact rejected the stored refresh token." ; "Exact Online authorization is required. Start authorization to obtain a new code." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]

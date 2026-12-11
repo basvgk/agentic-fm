@@ -1,0 +1,279 @@
+// Insert Text [ Target: $README ; “Exact.Account.Sync
+PURPOSE:
+	Sync the current customer while holding one record lock through all API requests.
+Requires:
+	ExactAccountHash, Error.Safe and the installed framework/API/OAuth scripts.
+	API call targets are selected; verify their bindings if importing into another file.
+Context:
+	Committed record in Browse mode on T02_KLANTEN; Pro or Server. No navigation or intermediate commit.
+	Call chain: SyncPending > Sync > Exact.API.Request > OAuth. The worker owns quota/authentication.
+	API failures preserve context.childErrorCode; all API outcomes preserve context.httpStatus for the parent.
+	Parameters (JSON via Param.Make):
+			- Required: none. Optional: none. The caller has already selected a record to send.
+
+	Example:
+			{}
+
+	Result (JSON via Response.Make):
+			- data.outcome (\"synced\" | \"locked\" | \"failed\"): result of this invocation.
+			- ok (boolean): false for an application error; an occupied record returns true with outcome locked.
+			- error (object): empty on success; error.code is documented below.
+
+	Example:
+			{\"schemaVersion\":1,\"ok\":true,\"data\":{\"outcome\":\"locked\"},\"error\":{}}
+Errors:
+	- CONFIGURATION_REQUIRED: The shared payment-condition and VAT global fields must contain values.
+	- WRONG_CONTEXT: Run from a committed T02_KLANTEN record in Browse mode.
+	- LOCK_FAILED: Could not open the customer for editing.
+	- RECONCILIATION_REQUIRED: Review the previous create in Exact and resolve CHECK_CREATE before syncing again.
+	- INVALID_ACCOUNT: A numeric text Code and Name are required.
+	- API.REQUEST_FAILED: Exact request failed; inspect the child error.
+	- LOOKUP_INVALID: Code lookup must be a complete Accounts array.
+	- DUPLICATE_CODE: Multiple Exact accounts have this code; no write was sent.
+	- CREATE_UNCERTAIN: POST did not confirm an account UUID. Review Exact before creating again.
+	- WRITE_FAILED: Expected HTTP 204 after PUT; verified hash/time remain unchanged.
+	- VERIFICATION_MISMATCH: Returned account data does not match the request; keep the last verified hash/time.
+	- COMMIT_FAILED: Could not commit the sync outcome; reconcile any Exact write before retrying.
+Notes:
+	exact_lastSyncResult is plain Text: OK, FAILED or CHECK_CREATE; blank means no saved outcome yet.
+	OK = write and readback verified. FAILED = failure; inspect the framework log.
+	CHECK_CREATE = a POST may have succeeded but was not verified; reconcile before running this record again.
+	Locked records keep their previous field value. No write can be made to another session's lock.
+	The parent selects work. This child holds its lock through lookup/write/readback and final commit.
+	Only native lock error 301 is a normal locked result; other lock errors are failures.
+	This child does not check the tag or an eligibility field; hash the payload once. Trim surrounding spaces from customer text and payment/VAT codes; ExactAccountHash applies the same trim to all five customer values. Payment/VAT globals are read without changing them.
+	Existing UUID: PUT + GET. Missing UUID: fresh code lookup; verify POST from its response, or PUT + GET for a found account. No preliminary UUID GET.
+	On a handled uncertain POST, save CHECK_CREATE; known candidate UUID is saved at final commit.
+	No durable pre-POST guard: a crash or failed final commit after POST needs manual reconciliation.
+History:
+	BGK 2026-12-11 - Verify POST directly from its returned account; GET only after PUT. FileMaker retest pending.
+” ]
+
+Allow User Abort [ Off ]
+Set Error Capture [ On ]
+Set Variable [ $params ; Value: Get ( ScriptParameter ) ]
+Set Variable [ $r ; Value: Trace.Init ]
+Set Variable [ $data ; Value: "" ]
+Set Variable [ $context ; Value: "{}" ]
+Set Variable [ $safeParameter ; Value: "" ]
+Set Variable [ $safeChildResponseData ; Value: "" ]
+Set Variable [ $isRecordOwned ; Value: False ]
+Set Variable [ $outcome ; Value: "failed" ]
+Set Variable [ $status ; Value: "FAILED" ]
+Loop
+
+    // # MARK: Lock the customer
+    # The parent selects due records. Acquire the lock before reading the payload or calling Exact.
+    If [ Get ( LayoutTableName ) ≠ "T02_KLANTEN" or Get ( WindowMode ) ≠ 0 or Get ( RecordOpenState ) ≠ 0 ]
+        Set Variable [ $r ; Value: Error.Safe ( "WRONG_CONTEXT" ; "Run from a committed T02_KLANTEN record in Browse mode." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Open Record/Request
+    If [ FMError.Set ]
+        If [ FMError.GetCode = 301 ]
+            Set Variable [ $r ; Value: FMError.Clear ]
+            Set Variable [ $outcome ; Value: "locked" ]
+        Else
+            Set Variable [ $r ; Value: Error.Safe ( "LOCK_FAILED" ; "Could not open the customer for editing." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        End If
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $isRecordOwned ; Value: True ]
+    Set Variable [ $uuid ; Value: T02_KLANTEN::exact_UUID ]
+    If [ Exact ( T02_KLANTEN::exact_lastSyncResult ; "CHECK_CREATE" ) ]
+        Set Variable [ $status ; Value: "CHECK_CREATE" ]
+        Set Variable [ $r ; Value: Error.Safe ( "RECONCILIATION_REQUIRED" ; "Review the previous create in Exact and resolve CHECK_CREATE before syncing again." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+
+    // # MARK: Build the request
+    # The held record lock keeps the customer values stable until completion.
+    Set Variable [ $code ; Value: Trim ( GetAsText ( T02_KLANTEN::exact_klantnr ) ) ]
+    Set Variable [ $body ; Value: JSONSetElement ( "{}" ;
+	[ "Name" ; Trim ( T02_KLANTEN::exact_Naam ) ; JSONString ] ;
+	[ "AddressLine1" ; Trim ( T02_KLANTEN::exact_Straat ) ; JSONString ] ;
+	[ "Postcode" ; Trim ( T02_KLANTEN::exact_Postcode ) ; JSONString ] ;
+	[ "City" ; Trim ( T02_KLANTEN::exact_Plaats ) ; JSONString ] ;
+	[ "PaymentConditionSales" ; Trim ( GetAsText ( T02_KLANTEN::g_exact_Betalingsconditie ) ) ; JSONString ] ;
+	[ "SalesVATCode" ; Trim ( GetAsText ( T02_KLANTEN::g_exact_BTWCodeVerkoop ) ) ; JSONString ] ;
+	[ "GLAccountSales" ; "f3adc253-74b3-4849-8901-5032c2c6c0d5" ; JSONString ] ;
+	[ "IsSales" ; True ; JSONBoolean ]
+) ]
+    Set Variable [ $snapshotHash ; Value: ExactAccountHash ( $code ;
+	JSONGetElement ( $body ; "Name" ) ; JSONGetElement ( $body ; "AddressLine1" ) ;
+	JSONGetElement ( $body ; "Postcode" ) ; JSONGetElement ( $body ; "City" )
+) ]
+    If [ IsEmpty ( JSONGetElement ( $body ; "PaymentConditionSales" ) ) or IsEmpty ( JSONGetElement ( $body ; "SalesVATCode" ) ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "CONFIGURATION_REQUIRED" ; "The payment-condition and VAT global fields must contain values." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ IsEmpty ( $code ) or not Exact ( Filter ( $code ; "0123456789" ) ; $code ) or IsEmpty ( JSONGetElement ( $body ; "Name" ) ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "INVALID_ACCOUNT" ; "A numeric text Code and Name are required." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+
+    // # MARK: Resolve a missing UUID
+    # Every POST candidate receives a fresh all-Accounts code lookup while the customer stays locked.
+    If [ IsEmpty ( $uuid ) ]
+        Set Variable [ $request ; Value: JSONSetElement ( "{}" ;
+	[ "method" ; "GET" ; JSONString ] ;
+	[ "path" ; "/api/v1/2611356/crm/Accounts" ; JSONString ] ;
+	[ "query" ; JSONSetElement ( "{}" ; [ "['$select']" ; "ID,Code,Name,IsSales,Status" ; JSONString ] ; [ "['$filter']" ; "trim(Code) eq '" & $code & "'" ; JSONString ] ; [ "['$top']" ; 5 ; JSONNumber ] ) ; JSONObject ]
+) ]
+        Perform Script [ "Exact.API.Request" ; Parameter: Param.Make ( $request ) ]
+        Set Variable [ $r ; Value: Response.Capture ]
+        Set Variable [ $http ; Value: Response.GetData ]
+        Set Variable [ $safeChildResponseData ; Value: JSONSetElement ( "{}" ; "httpStatus" ; Case ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONGetElement ( $http ; "httpStatus" ) ; 0 ) ; JSONNumber ) ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; JSONGetElement ( $safeChildResponseData ; "httpStatus" ) ; JSONNumber ) ]
+        If [ not Response.IsOK ]
+            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ JSONGetElement ( $http ; "httpStatus" ) ≠ 200 or JSONGetElementType ( $http ; "body.d" ) ≠ JSONArray or not Exact ( JSONListKeys ( JSONGetElement ( $http ; "body" ) ; "" ) ; "d" ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "LOOKUP_INVALID" ; "Code lookup must be a complete Accounts array." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $matches ; Value: ValueCount ( JSONListKeys ( $http ; "body.d" ) ) ]
+        If [ $matches > 1 ]
+            Set Variable [ $r ; Value: Error.Safe ( "DUPLICATE_CODE" ; "Multiple Exact accounts have this code; no write was sent." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        If [ $matches = 1 ]
+            Set Variable [ $uuid ; Value: JSONGetElement ( $http ; "body.d[0].ID" ) ]
+            If [ JSONGetElementType ( $http ; "body.d[0].ID" ) ≠ JSONString or IsEmpty ( $uuid ) or not Exact ( Trim ( JSONGetElement ( $http ; "body.d[0].Code" ) ) ; $code ) ]
+                Set Variable [ $r ; Value: Error.Safe ( "LOOKUP_INVALID" ; "Matched account must have a UUID and the expected Code." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+                Exit Loop If [ True ]
+            End If
+        End If
+    End If
+
+    // # MARK: Write once
+    # The API worker enforces rate limits. The customer record remains locked throughout the call.
+    Set Variable [ $method ; Value: If ( IsEmpty ( $uuid ) ; "POST" ; "PUT" ) ]
+    If [ $method = "POST" ]
+        Set Variable [ $body ; Value: JSONSetElement ( $body ; [ "Code" ; $code ; JSONString ] ; [ "Status" ; "C" ; JSONString ] ) ]
+    End If
+    Set Variable [ $request ; Value: JSONSetElement ( "{}" ;
+	[ "method" ; $method ; JSONString ] ;
+	[ "path" ; If ( $method = "POST" ; "/api/v1/2611356/crm/Accounts" ; "/api/v1/2611356/crm/Accounts(guid'" & $uuid & "')" ) ; JSONString ] ;
+	[ "body" ; $body ; JSONObject ]
+) ]
+    Perform Script [ "Exact.API.Request" ; Parameter: Param.Make ( $request ) ]
+    Set Variable [ $r ; Value: Response.Capture ]
+    Set Variable [ $http ; Value: Response.GetData ]
+    Set Variable [ $safeChildResponseData ; Value: JSONSetElement ( "{}" ; "httpStatus" ; Case ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONGetElement ( $http ; "httpStatus" ) ; 0 ) ; JSONNumber ) ]
+    Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; JSONGetElement ( $safeChildResponseData ; "httpStatus" ) ; JSONNumber ) ]
+    If [ not Response.IsOK ]
+        If [ $method = "POST" and Exact ( Response.GetErrorCode ; "HTTP_UNCERTAIN" ) ]
+            Set Variable [ $status ; Value: "CHECK_CREATE" ]
+        End If
+        Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+        Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    If [ $method = "POST" ]
+        Set Variable [ $status ; Value: "CHECK_CREATE" ]
+        If [ JSONGetElement ( $http ; "httpStatus" ) ≠ 201 or JSONGetElementType ( $http ; "body.d.ID" ) ≠ JSONString or IsEmpty ( JSONGetElement ( $http ; "body.d.ID" ) ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "CREATE_UNCERTAIN" ; "POST did not confirm an account UUID. Review Exact before creating again." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $uuid ; Value: JSONGetElement ( $http ; "body.d.ID" ) ]
+    Else
+        If [ JSONGetElement ( $http ; "httpStatus" ) ≠ 204 ]
+            Set Variable [ $r ; Value: Error.Safe ( "WRITE_FAILED" ; "Expected HTTP 204 after PUT; verified hash/time remain unchanged." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+    End If
+    Set Variable [ $context ; Value: JSONSetElement ( $context ; "accountId" ; $uuid ; JSONString ) ]
+
+    // # MARK: Verify once
+    # Verify the POST response directly; only PUT needs a GET. Use the same customer hash and settings checks for both.
+    If [ $method = "PUT" ]
+        Set Variable [ $request ; Value: JSONSetElement ( "{}" ;
+	[ "method" ; "GET" ; JSONString ] ;
+	[ "path" ; "/api/v1/2611356/crm/Accounts(guid'" & $uuid & "')" ; JSONString ] ;
+	[ "query" ; JSONSetElement ( "{}" ;
+		"['$select']" ;
+		"ID,Code,Name,AddressLine1,Postcode,City,PaymentConditionSales,GLAccountSales,SalesVATCode,IsSales" ;
+		JSONString
+	) ; JSONObject ]
+) ]
+        # BINDING REQUIRED: select Exact.API.Request.
+        Perform Script [ "Exact.API.Request" ; Parameter: Param.Make ( $request ) ]
+        Set Variable [ $r ; Value: Response.Capture ]
+        Set Variable [ $http ; Value: Response.GetData ]
+        Set Variable [ $safeChildResponseData ; Value: JSONSetElement ( "{}" ; "httpStatus" ; Case ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONGetElement ( $http ; "httpStatus" ) ; 0 ) ; JSONNumber ) ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; JSONGetElement ( $safeChildResponseData ; "httpStatus" ) ; JSONNumber ) ]
+        If [ not Response.IsOK ]
+            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
+    End If
+    Set Variable [ $account ; Value: JSONGetElement ( $http ; "body.d" ) ]
+    Set Variable [ $isVerified ; Value: Let ( [
+	~keys = "Code¶Name¶AddressLine1¶Postcode¶City" ;
+	~validTypes = While ( [ ~i = 1 ; ~ok = True ] ; ~i ≤ 5 and ~ok ; [
+		~type = JSONGetElementType ( $account ; GetValue ( ~keys ; ~i ) ) ;
+		~ok = ~type = JSONString or ( ~i > 2 and ~type = JSONNull ) ;
+		~i = ~i + 1
+	] ; ~ok ) ;
+	~hash = ExactAccountHash ( JSONGetElement ( $account ; "Code" ) ; JSONGetElement ( $account ; "Name" ) ;
+		If ( JSONGetElementType ( $account ; "AddressLine1" ) = JSONNull ; "" ; JSONGetElement ( $account ; "AddressLine1" ) ) ;
+		If ( JSONGetElementType ( $account ; "Postcode" ) = JSONNull ; "" ; JSONGetElement ( $account ; "Postcode" ) ) ;
+		If ( JSONGetElementType ( $account ; "City" ) = JSONNull ; "" ; JSONGetElement ( $account ; "City" ) ) ) ;
+	~settingsMatch = JSONGetElementType ( $account ; "PaymentConditionSales" ) = JSONString
+		and Exact ( Trim ( JSONGetElement ( $account ; "PaymentConditionSales" ) ) ; JSONGetElement ( $body ; "PaymentConditionSales" ) )
+		and JSONGetElementType ( $account ; "SalesVATCode" ) = JSONString
+		and Exact ( Trim ( JSONGetElement ( $account ; "SalesVATCode" ) ) ; JSONGetElement ( $body ; "SalesVATCode" ) )
+		and JSONGetElementType ( $account ; "GLAccountSales" ) = JSONString
+		and Lower ( Trim ( JSONGetElement ( $account ; "GLAccountSales" ) ) ) = Lower ( JSONGetElement ( $body ; "GLAccountSales" ) )
+		and JSONGetElementType ( $account ; "IsSales" ) = JSONBoolean and JSONGetElement ( $account ; "IsSales" )
+] ;
+	( $method = "POST" or JSONGetElement ( $http ; "httpStatus" ) = 200 )
+	and JSONGetElementType ( $account ; "ID" ) = JSONString
+	and Lower ( JSONGetElement ( $account ; "ID" ) ) = Lower ( $uuid )
+	and ~validTypes and Exact ( ~hash ; $snapshotHash ) and ~settingsMatch
+	and ( $method ≠ "POST" or Exact ( JSONGetElement ( $account ; "Status" ) ; "C" ) )
+) ]
+    If [ not $isVerified ]
+        Set Variable [ $r ; Value: Error.Safe ( "VERIFICATION_MISMATCH" ; "Returned account data does not match the request; keep the last verified hash/time." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
+        Exit Loop If [ True ]
+    End If
+    Set Variable [ $status ; Value: "OK" ]
+    Set Variable [ $outcome ; Value: "synced" ]
+    Exit Loop If [ True ]
+End Loop
+
+// # MARK: Save status and release the lock
+# One final commit saves the UUID, verified metadata and text status. No intermediate commits occur.
+If [ $isRecordOwned ]
+    Loop
+        If [ $outcome = "synced" or ( $method = "POST" and not IsEmpty ( $uuid ) ) ]
+            Set Field [ T02_KLANTEN::exact_UUID ; $uuid ]
+        End If
+        If [ $outcome = "synced" ]
+            Set Field [ T02_KLANTEN::exact_hash ; $snapshotHash ]
+            Set Field [ T02_KLANTEN::exact_lastSync ; Get ( CurrentHostTimestamp ) ]
+        End If
+        Set Field [ T02_KLANTEN::exact_lastSyncResult ; $status ]
+        Commit Records/Requests [ With dialog: Off ]
+        If [ FMError.Set ]
+            Set Variable [ $r ; Value: If ( IsEmpty ( Error.Get ) ; Error.Safe ( "COMMIT_FAILED" ; "Could not commit the sync outcome; reconcile any Exact write before retrying." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ) ]
+            Exit Loop If [ True ]
+        End If
+        Set Variable [ $isRecordOwned ; Value: False ]
+        Exit Loop If [ True ]
+    End Loop
+End If
+If [ $isRecordOwned ]
+    Revert Record/Request [ With dialog: Off ]
+End If
+If [ not IsEmpty ( Error.Get ) ]
+    Set Variable [ $outcome ; Value: "failed" ]
+    Perform Script on Server [ Wait for completion: Off ; Error.Get ; "(94000) Creeer foutmelding" ]
+End If
+Set Variable [ $data ; Value: JSONSetElement ( "{}" ; "outcome" ; $outcome ; JSONString ) ]
+Exit Script [ Text Result: Response.Make ( $data ) ]
+
