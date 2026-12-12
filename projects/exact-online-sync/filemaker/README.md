@@ -249,7 +249,13 @@ No permanent mirror or deletion-feed implementation is part of this setup.
 
 The account worker preserves the final HTTP status in error.context.httpStatus
 and the API worker's stable code in error.context.childErrorCode. The parent
-classifies those fields once per failed child call. AUTH.TOKEN_FAILED covers
+also recognizes the account worker's `API.QUOTA_EXHAUSTED` code directly.
+Quota classification therefore remains available when diagnostic context or the
+session global is empty. The account worker maps the API worker's
+`QUOTA_EXHAUSTED` to that code at lookup, write and verification calls; other
+API errors retain `API.REQUEST_FAILED`. The parent returns `limited` immediately
+after counting the failed quota call, before navigating to another customer.
+It also accepts legacy child context/status classification. AUTH.TOKEN_FAILED covers
 failure anywhere below EnsureToken, including an expired token that cannot be
 refreshed; AUTHORIZATION_REQUIRED and TOKEN_RESULT_INVALID are also critical.
 Classification uses codes/status, never localized message text. HTTP 500 is not
@@ -368,13 +374,59 @@ A successful response that uses the final call is still applied locally.
 | dailyReset / minuteReset | Numeric **UTC Unix milliseconds**, directly from the reset headers. Minute fallback is receipt + 60000 milliseconds. |
 | blockedUntil | Later exhausted-window deadline in Unix milliseconds; compare with FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ). |
 | operatorPause | True for exhausted daily quota without usable future reset, or unclassified HTTP 429; requires operator review. |
+| responseHeaders | Last response's seven allowlisted quota/Retry-After header values, as received. Missing values are empty strings; this snapshot does not inherit older header values. |
+| observedAtUnixMs / lastHttpStatus | UTC Unix milliseconds when that response was processed, and its parsed HTTP status (0 if unavailable). Older session objects may lack these diagnostic keys. |
 
 The [Exact quota contract](../docs/EXACT_API.md#quota) owns header meanings and
 fallback policy. Missing headers preserve prior observations. Do not clear the
 global at script start. After a deadline, a later invocation may request again;
-there are no pauses, sleeps, polling requests or quota probes. Inspect reset and blockedUntil values directly as Unix milliseconds.
+there are no pauses, sleeps, polling requests or quota probes. Quota errors include
+both numeric deadlines and readable UTC times as described below.
 After checking the actual quota, an operator may clear the global to release an
 operator pause. New sessions start with unknown quota until their first response.
+
+### Quota error diagnostics
+
+Every `Exact.API.Request` error with code `QUOTA_EXHAUSTED` includes
+`error.context.httpStatus` and `error.context.quota`. The worker constructs this
+context before calling `Error.Safe`; native errors remain owned by `error.fmError`.
+
+| Context field | Meaning |
+|---|---|
+| `quota.source` | `session_gate`: the next request was blocked before token acquisition/HTTP; `api_response`: an actual request returned HTTP 429. |
+| `httpStatus` | 0 for the blocked next request; 429 for an API rejection. A previous response's status is separately identified below. |
+| `quota.blockReason` | `operator_pause`, `reset_deadline`, or `http_429`. If the operator flag and deadline both block, the reason is `operator_pause`; the snapshot retains both. |
+| `quota.requestsSentThisInvocation` | HTTP attempts already sent by this worker invocation. Normally 0 for an initial gate block; can be 1 when quota blocks recovery after a 401. |
+| `quota.responseHeaders` | Raw `retryAfter`, `rateLimitLimit`, `rateLimitRemaining`, `rateLimitReset`, `rateLimitMinutelyLimit`, `rateLimitMinutelyRemaining`, `rateLimitMinutelyReset` from the last response. For `api_response`, these belong to the rejecting response; for `session_gate`, they are historical observations, possibly from an earlier invocation. No response body or authentication header is included. |
+| `quota.lastResponseHttpStatus` | Parsed status associated with that header snapshot, or 0 if unknown. |
+| `quota.sessionState` | Effective daily/minute remaining counts and resets, blockedUntil and operatorPause used by the gate. Unlike the raw headers, these retain earlier observations and can contain a computed minute fallback. |
+| `quota.times` | `evaluatedAt`, `responseObservedAt`, `returnedDailyReset`, `returnedMinuteReset`, `dailyReset`, `minuteReset`, `blockedUntil`. Each contains numeric `unixMs` and readable UTC `utc`, formatted `YYYY-MM-DDTHH:mm:ss.SSSZ`, independent of the client's date format/time zone. |
+
+An absent/zero/invalid returned reset has `unixMs=0, utc=""`; its original text
+remains in responseHeaders. This avoids presenting a missing reset as a real
+1970 timestamp. If the running session predates this logging revision, a gate
+block still reports its effective sessionState; historical headers/observation
+time are unknown until a response is observed by the revised worker. It does
+not make a request to obtain missing diagnostics.
+
+Each `JSONDeleteElement` call takes exactly two arguments. Removing several
+diagnostic keys uses nested calls. Multi-key calls made the previous revision's
+session-state and quota-context calculations invalid; both expressions are
+corrected. The [offline regression checks](tests/test_quota_regression.py)
+validate argument counts and quota propagation independently of diagnostic data.
+
+For example, if Exact returns minute Remaining `0` without a minute reset at
+`2026-12-12T08:30:47.560Z`, the existing fallback produces these log entries:
+
+```json
+{
+  "returnedMinuteReset": { "unixMs": 0, "utc": "" },
+  "minuteReset": { "unixMs": 1797064307560, "utc": "2026-12-12T08:31:47.560Z" },
+  "blockedUntil": { "unixMs": 1797064307560, "utc": "2026-12-12T08:31:47.560Z" }
+}
+```
+
+These are illustrative `quota.times` entries; they are not a recorded API response.
 
 Globals are **session-scoped**: Pro and each Server/PSOS session do not share this
 object. This is intentionally not a durable or cross-session quota registry. Do

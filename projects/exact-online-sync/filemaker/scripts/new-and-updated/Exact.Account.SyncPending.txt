@@ -45,6 +45,7 @@ Notes:
 	Quota is handled through the shared limits object or the child quota code/HTTP 429 and returns limited, not SYNC.BLOCKED.
 	$$EXACT.API.LIMITS belongs to this Server session and is returned for reporting.
 History:
+	BGK 2026-12-12 - Recognize quota error codes directly before navigation, independently of context/global.
 	BGK 2026-12-12 - Stop immediately as limited on child quota rejection, including the last record.
 	BGK 2026-12-11 - Account writes, verification and session quota handling; static validation only.” ]
 
@@ -102,8 +103,8 @@ Loop
         If [ not Response.IsOK ]
             # Count the failed record. Stop for shared/systemic failures; continue for ordinary record errors.
             Set Variable [ $failed ; Value: $failed + 1 ]
-            # A quota rejection stops this batch even if no global deadline is available. Count this failed child once.
-            If [ Exact ( JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ; "QUOTA_EXHAUSTED" ) or JSONGetElement ( Response.GetError ; "context.httpStatus" ) = 429 ]
+            # The stable quota code stops this batch even if context and the session global are empty. Count this failed child once.
+            If [ Exact ( Response.GetErrorCode ; "API.QUOTA_EXHAUSTED" ) or Exact ( Response.GetErrorCode ; "QUOTA_EXHAUSTED" ) or Exact ( JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ; "QUOTA_EXHAUSTED" ) or JSONGetElement ( Response.GetError ; "context.httpStatus" ) = 429 ]
                 Set Variable [ $outcome ; Value: "limited" ]
                 Exit Loop If [ True ]
             End If

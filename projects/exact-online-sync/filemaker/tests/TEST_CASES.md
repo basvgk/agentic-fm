@@ -307,8 +307,14 @@ Execute the SYNC cases above and these quota/batch cases:
 | LIMIT-05 | New Server session. | Previous global is not inherited; first response learns quota. Runs stay serial. | Pending |
 | LIMIT-06 | In a test copy, inject final HTTP 429 with nativeCode 10 immediately after the HTTP step's FMError.Set capture. Repeat with nativeCode 0 and 1627, for GET, POST and PUT. | Worker returns ok=false/code=QUOTA_EXHAUSTED, context.httpStatus=429 and the captured native code in error.fmError.code; context has no nativeCode. Session limits are updated before exit. No refresh or replay; rejected POST is not classified HTTP_UNCERTAIN or marked CHECK_CREATE solely for this rejection. | Pending FileMaker run |
 | LIMIT-07 | Repeat LIMIT-06 with future daily reset, minute zero without reset, and absent quota headers. | Existing deadline/minute fallback/operatorPause rules apply respectively. Further requests are blocked in the same session until deadline or operator review. | Pending FileMaker run |
-| LIMIT-08 | Inject worker QUOTA_EXHAUSTED with context.httpStatus=429, fmError.code=10 and empty data at each of Sync's lookup, write and PUT-verification calls. | Sync returns API.REQUEST_FAILED with context.childErrorCode=QUOTA_EXHAUSTED, httpStatus=429; it does not copy the child native error into context or its own fmError. The worker error retains fmError.code=10. Releases lock; keeps previous verified hash/time. A successful PUT whose verification is limited saves FAILED. | Pending FileMaker run |
+| LIMIT-08 | Inject worker QUOTA_EXHAUSTED with context.httpStatus=429, fmError.code=10 and empty data at each of Sync's lookup, write and PUT-verification calls. | Sync returns API.QUOTA_EXHAUSTED with context.childErrorCode=QUOTA_EXHAUSTED, httpStatus=429; it does not copy the child native error into context or its own fmError. The worker error retains fmError.code=10. Releases lock; keeps previous verified hash/time. A successful PUT whose verification is limited saves FAILED. | Pending FileMaker run |
 | LIMIT-09 | Inject nativeCode=10 with final HTTP 204, then 200; test missing status, and the existing observed 401 authentication signature with nativeCode=1627. | 204 remains accepted for caller verification; 200/native 10 and missing status remain HTTP_UNCERTAIN. The observed 401 still permits at most one authentication recovery/retry, subject to quota. | Pending FileMaker run |
+| LIMIT-10 | Seed a future blockedUntil; separately seed operatorPause. Invoke the API worker directly without sending HTTP. | QUOTA_EXHAUSTED context has httpStatus=0, quota.source=session_gate, blockReason=reset_deadline/operator_pause, requestsSentThisInvocation=0, and the effective sessionState. Retained headers and observation time are identified as the last response; no native error is fabricated. | Pending FileMaker run |
+| LIMIT-11 | Mock HTTP 429/native 10 with daily/minute capacities, remaining counts, resets and Retry-After. | QUOTA_EXHAUSTED has httpStatus=429, source=api_response, blockReason=http_429, requestsSentThisInvocation=1. All seven returned header values and effective state are logged. Original native error remains in error.fmError. Exactly one worker error/log; no normal HTTP data returned. | Pending FileMaker run |
+| LIMIT-12 | Starting from fresh quota state, mock minute Remaining=0 with absent reset at Unix ms 1797064247560; repeat with a nonnumeric reset and with a valid future reset. | Raw header stays empty/unchanged. Missing/invalid returned reset displays unixMs=0/utc="". Effective fallback displays 1797064307560 and 2026-12-12T08:31:47.560Z; valid future reset displays its actual UTC time instead. | Pending FileMaker run |
+| LIMIT-13 | Observe a successful HTTP response exhausting quota, then invoke again in the same session; repeat with a pre-revision global containing only the six gate fields. | Later block logs source=session_gate and the last response's quotas/status/observation time; httpStatus=0 does not mislabel it as another 429. Older globals still block and log effective state, with unknown headers/observation time represented as empty/0. No diagnostic HTTP call. | Pending FileMaker run |
+| LIMIT-14 | First HTTP 401 exhausts quota and blocks recovery; repeat readable timestamp checks under another FileMaker date format/time zone, at UTC midnight/month/year boundaries and with .001/.999 milliseconds. | Gate block logs requestsSentThisInvocation=1, lastResponseHttpStatus=401 and the first response's headers, source=session_gate/httpStatus=0. Handled native 401 stays cleared. UTC strings remain exact ISO UTC, including milliseconds, and no fabricated 1970 reset is logged. | Pending FileMaker run |
+| LIMIT-15 | Replace all three corrected scripts in a test copy. Mock HTTP 429 with known quota headers, then a later worker invocation blocked by the same global. | Both nested JSONDeleteElement calculations import intact. The global contains effective limits and seven allowlisted raw headers. Both error contexts are nonempty with the correct source, status, quota counts and reset times. Native error remains owned by fmError. | Pending FileMaker run |
 | BATCH-01 | Several due records with the first/middle/last customer locked in another client. | Process the other records; complete successfully with accurate processed/locked counts. No HTTP or status write for locked rows. | Pending |
 | BATCH-02 | Unlock one of those records and invoke the parent again. | Tag remains 1 until verified; the next find includes it and it can now sync. | Pending |
 | BATCH-03 | Ordinary customer errors among successful/locked records (invalid Code/Name, duplicate code, verification mismatch). | Continue through every selected record. Parent returns ok=true/outcome=complete with accurate counts; do not turn these into parent errors. | Pending |
@@ -320,6 +326,7 @@ Execute the SYNC cases above and these quota/batch cases:
 | BATCH-09 | Missing payment/VAT configuration, wrong context or failed result/metadata save/commit. | Stop after the first child with SYNC.BLOCKED. No later Exact write is attempted. | Pending |
 | BATCH-10 | Ordinary Exact customer validation returns HTTP 500. | Count the failed record and continue; do not treat every HTTP 500 as global service unavailability. | Pending |
 | BATCH-11 | Return the LIMIT-08 child error on first, middle and last selected record. Also simulate QUOTA_EXHAUSTED with status 0 and no blocked global, then HTTP 429 with a legacy HTTP_UNCERTAIN child code. | Immediately stop with ok=true/outcome=limited, accumulated processed/locked counts and failed incremented once for the rejected child. No next child call/navigation, no parent SYNC.BLOCKED, no automatic retry. Explicit code/status handling works without relying on the next iteration or global deadline. | Pending FileMaker run |
+| BATCH-12 | Mock API worker code=QUOTA_EXHAUSTED/context={} at all three account call sites. At the batch boundary mock code=API.QUOTA_EXHAUSTED/context={} with an empty session global and several selected customers. Repeat at first/middle/last customer. | Account preserves quota classification as API.QUOTA_EXHAUSTED. Batch returns ok=true/outcome=limited, counts the failed child once and exits before navigation or another child call, despite missing diagnostics/global. Ordinary API.REQUEST_FAILED with empty context remains a record failure. | Pending FileMaker run |
 
 12 December 2026 offline verification of the HTTP 429 correction: FMLint reports
 no errors for all five changed XML scripts; warnings concern existing custom
@@ -342,6 +349,26 @@ not inherit that handled native error. A second authentication rejection retains
 its own captured native error in AUTHORIZATION_REQUIRED. Force Open URL to fail
 and verify BROWSER_OPEN_FAILED includes its captured fmError with no native code
 in context. These native FileMaker execution checks remain pending.
+
+12 December 2026 quota-diagnostics offline checks: FMLint reports no errors for
+Exact.API.Request (32 warnings reviewed). Every active XML calculation matches
+the HR source. Structural checks confirm both quota branches exit the request
+and outer loops into one diagnostic/error creation before the one logger call,
+with immediate native capture retained and no duplicate quota branch. UTC epoch
+arithmetic/component-format reference cases cover milliseconds, UTC midnight,
+year boundaries and leap day, including the documented 60-second fallback.
+These are offline checks; LIMIT-10 through LIMIT-14 require FileMaker execution.
+
+12 December 2026 follow-up: the user reported all selected customers continued
+to fail on 429 and the API error context was empty. Two JSONDeleteElement calls
+had invalid argument counts, which the earlier FMLint/structural checks missed.
+They now use nested two-argument calls. The account worker preserves quota as
+API.QUOTA_EXHAUSTED; the batch recognizes it directly, without depending on
+context or global state. Five executable offline regression tests pass: fixed
+function argument counts (including rejection of the old expressions), JSON
+header/state projections, quota-code propagation at all three call sites,
+context-independent batch exit, and HR/XML calculation agreement. FileMaker
+installation and LIMIT-15/BATCH-12 execution remain pending.
 
 | ID | Setup/action | Expected result | Actual result / pass-fail / run date |
 |---|---|---|---|

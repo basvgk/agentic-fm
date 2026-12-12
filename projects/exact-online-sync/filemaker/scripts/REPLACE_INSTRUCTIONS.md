@@ -16,11 +16,24 @@ Native errors are captured by FMError.Set and included automatically as
 error.fmError during Error.Safe/Error.Make creation. Scripts and parents do not
 copy native codes into context. Only handled native errors are cleared before
 continuing; custom-function changes are not required.
-Run LIMIT-06 through LIMIT-09 and BATCH-11 below the
+For the quota-diagnostics correction, replace **Exact.API.Request**,
+**Exact.Account.Sync**, and **Exact.Account.SyncPending** from the XML/HR links
+above, in that order. This replaces the invalid JSONDeleteElement expressions
+and installs direct quota-code propagation through both parents. Replace all
+steps rather than appending a correction. No new custom function or schema binding is required. Existing
+session globals remain usable; historical headers become available after the
+revised worker observes a response. The log schema is described under
+[quota error diagnostics](../README.md#quota-error-diagnostics).
+
+Run LIMIT-06 through LIMIT-14 and BATCH-11 below the
 [quota acceptance cases](../tests/TEST_CASES.md#account-write-and-quota-acceptance--11-december-2026)
 in a test copy before resuming the batch. Installation and FileMaker execution of
 this correction remain pending. A previously saved CHECK_CREATE caused by the
 old HTTP_UNCERTAIN classification still requires reconciliation before clearing.
+
+Also run LIMIT-15 and BATCH-12 for this correction. The offline checks run with
+`python3 projects/exact-online-sync/filemaker/tests/test_quota_regression.py`;
+they do not execute requests or install scripts in FileMaker.
 
 ## Install account writes and the server batch
 

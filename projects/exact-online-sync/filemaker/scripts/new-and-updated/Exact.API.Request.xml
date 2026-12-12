@@ -3,7 +3,7 @@
   <Step enable="False" id="61" name="Insert Text">
     <SelectAll state="False"/>
     <DisableStepCollapsed state="False"/>
-    <Text>Exact.API.Request&#13;PURPOSE: Session quota gate and authenticated Exact HTTP worker: obtain a cached token and recover once from the observed authentication rejection.&#13;&#9;Requires&#13;&#9;&#9;&#9;- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;&#9;Context&#13;&#9;&#9;&#9;- FileMaker Pro or Server, unless the section below restricts execution.&#13;&#9;Parameters (JSON)&#13;&#9;&#9;&#9;- payload.method ("GET" | "POST" | "PUT"): HTTP method.&#13;&#9;&#9;&#9;- payload.path (string): /api/v1/2611356/... or /api/v1/current/Me.&#13;&#9;&#9;&#9;- payload.query (object, optional): string/number/boolean query values.&#13;&#9;&#9;&#9;- payload.body (object, POST/PUT): request JSON.&#13;&#9;&#9;&#9;- Parent owns customer-write approval and verification.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "payload": { "method": "GET", "path": "/api/v1/current/Me",&#13;&#9;&#9;&#9;  "query": { "$select": "CurrentDivision" } }, "trace": {} }&#13;&#13;&#9;Result (JSON)&#13;&#9;&#9;&#9;- data.httpStatus (number): confirmed final status.&#13;&#9;&#9;&#9;- data.body (JSON/text): final response, sensitive; parent must sanitize.&#13;&#9;&#9;&#9;- data.headers (object): selected reason/retry/quota header values.&#13;&#9;&#9;&#9;- data.transportError (string): empty for a confirmed HTTP response.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "schemaVersion": 1, "ok": true, "data": {}, "error": {} }&#13;&#9;Errors:&#13;&#9;&#9;&#9;Returned in error.code when ok=false.&#13;&#9;&#9;&#9;- INVALID_PARAMETER: Expected a request object.&#13;&#9;&#9;&#9;- INVALID_REQUEST: Unsupported method/path, invalid query values, or missing POST/PUT body.&#13;&#9;&#9;&#9;- QUOTA_EXHAUSTED: Known quota is exhausted or Exact returned HTTP 429; end the run until reset or&#13;&#9;&#9;&#9;  operator review.&#13;&#9;&#9;&#9;- AUTH.TOKEN_FAILED: Could not obtain an Exact access token.&#13;&#9;&#9;&#9;- TOKEN_RESULT_INVALID: The token worker returned no usable access token.&#13;&#9;&#9;&#9;- HTTP_UNCERTAIN: The API request did not complete with a confirmed response. Reconcile any write&#13;&#9;&#9;&#9;  before retrying.&#13;&#9;&#9;&#9;- AUTHORIZATION_REQUIRED: Exact still rejected authentication after recovery.&#13;&#13;&#9;Notes&#13;&#9;&#9;&#9;- Plaintext parameters/results: sanitize snapshots before logging.&#13;&#9;&#9;&#9;- Final HTTP 429 is QUOTA_EXHAUSTED even with native error 10.&#13;&#9;&#9;&#9;- HTTP 204 with native error 10 is expected No Content; return it for caller GET verification.&#13;&#9;Notes: $$EXACT.API.LIMITS is plaintext, session-scoped; all deadlines are UTC Unix milliseconds.&#13;&#9;History&#13;&#9;&#9;&#9;- BGK 2026-12-12 - Classify final HTTP 429 before transport uncertainty; retain the captured native error in error.fmError.&#13;&#9;&#9;&#9;- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.</Text>
+    <Text>Exact.API.Request&#13;PURPOSE: Session quota gate and authenticated Exact HTTP worker: obtain a cached token and recover once from the observed authentication rejection.&#13;&#9;Requires&#13;&#9;&#9;&#9;- FileMakerToUnixMs, Error.Safe and the existing framework custom functions; bind marked targets before use.&#13;&#9;Context&#13;&#9;&#9;&#9;- FileMaker Pro or Server, unless the section below restricts execution.&#13;&#9;Parameters (JSON)&#13;&#9;&#9;&#9;- payload.method ("GET" | "POST" | "PUT"): HTTP method.&#13;&#9;&#9;&#9;- payload.path (string): /api/v1/2611356/... or /api/v1/current/Me.&#13;&#9;&#9;&#9;- payload.query (object, optional): string/number/boolean query values.&#13;&#9;&#9;&#9;- payload.body (object, POST/PUT): request JSON.&#13;&#9;&#9;&#9;- Parent owns customer-write approval and verification.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "payload": { "method": "GET", "path": "/api/v1/current/Me",&#13;&#9;&#9;&#9;  "query": { "$select": "CurrentDivision" } }, "trace": {} }&#13;&#13;&#9;Result (JSON)&#13;&#9;&#9;&#9;- data.httpStatus (number): confirmed final status.&#13;&#9;&#9;&#9;- data.body (JSON/text): final response, sensitive; parent must sanitize.&#13;&#9;&#9;&#9;- data.headers (object): selected reason/retry/quota header values.&#13;&#9;&#9;&#9;- data.transportError (string): empty for a confirmed HTTP response.&#13;&#13;&#9;Example&#13;&#9;&#9;&#9;{ "schemaVersion": 1, "ok": true, "data": {}, "error": {} }&#13;&#9;Errors:&#13;&#9;&#9;&#9;Returned in error.code when ok=false.&#13;&#9;&#9;&#9;- INVALID_PARAMETER: Expected a request object.&#13;&#9;&#9;&#9;- INVALID_REQUEST: Unsupported method/path, invalid query values, or missing POST/PUT body.&#13;&#9;&#9;&#9;- QUOTA_EXHAUSTED: Known quota is exhausted or Exact returned HTTP 429; end the run until reset or&#13;&#9;&#9;&#9;  operator review.&#13;&#9;&#9;&#9;- AUTH.TOKEN_FAILED: Could not obtain an Exact access token.&#13;&#9;&#9;&#9;- TOKEN_RESULT_INVALID: The token worker returned no usable access token.&#13;&#9;&#9;&#9;- HTTP_UNCERTAIN: The API request did not complete with a confirmed response. Reconcile any write&#13;&#9;&#9;&#9;  before retrying.&#13;&#9;&#9;&#9;- AUTHORIZATION_REQUIRED: Exact still rejected authentication after recovery.&#13;&#13;&#9;Notes&#13;&#9;&#9;&#9;- QUOTA_EXHAUSTED context includes source, raw quota/retry headers, effective session limits and UTC/Unix-ms diagnostic times.&#13;&#9;&#9;&#9;- Plaintext parameters/results: sanitize snapshots before logging.&#13;&#9;&#9;&#9;- Final HTTP 429 is QUOTA_EXHAUSTED even with native error 10.&#13;&#9;&#9;&#9;- HTTP 204 with native error 10 is expected No Content; return it for caller GET verification.&#13;&#9;Notes: $$EXACT.API.LIMITS is plaintext, session-scoped; all deadlines are UTC Unix milliseconds.&#13;&#9;History&#13;&#9;&#9;&#9;- BGK 2026-12-12 - Correct JSONDeleteElement argument counts so quota state and context calculations import.&#13;&#9;&#9;&#9;- BGK 2026-12-12 - Log quota source, retained headers and readable UTC reset/block deadlines.&#13;&#9;&#9;&#9;- BGK 2026-12-12 - Classify final HTTP 429 before transport uncertainty; retain the captured native error in error.fmError.&#13;&#9;&#9;&#9;- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.</Text>
     <Field>$README</Field>
   </Step>
   <Step enable="True" id="85" name="Allow User Abort">
@@ -64,6 +64,7 @@
     </Repetition>
     <Name>$safeChildResponseData</Name>
   </Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$quotaSource</Name></Step>
   <Step enable="True" id="89" name="# (comment)"><Text>Initialize quota state once; never reset an existing session deadline.</Text></Step>
   <Step enable="True" id="68" name="If"><Calculation><![CDATA[IsEmpty ( $$EXACT.API.LIMITS )]]></Calculation></Step>
   <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[JSONSetElement ( "{}" ; [ "dailyRemaining" ; "" ; JSONString ] ; [ "dailyReset" ; 0 ; JSONNumber ] ; [ "minuteRemaining" ; "" ; JSONString ] ; [ "minuteReset" ; 0 ; JSONNumber ] ; [ "blockedUntil" ; 0 ; JSONNumber ] ; [ "operatorPause" ; False ; JSONBoolean ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.API.LIMITS</Name></Step>
@@ -339,7 +340,7 @@ PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $
   <Step enable="False" id="89" name="# (comment)"><Text>MARK: Honor session rate limits</Text></Step>
   <Step enable="True" id="89" name="# (comment)"><Text>The single plaintext global covers division 2611356 in this session. Never clear it at script start.</Text></Step>
   <Step enable="True" id="68" name="If"><Calculation><![CDATA[JSONGetElement ( $$EXACT.API.LIMITS ; "operatorPause" ) or JSONGetElement ( $$EXACT.API.LIMITS ; "blockedUntil" ) > FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) )]]></Calculation></Step>
-  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact rate limit reached. End this run and invoke again after the reset deadline." ; "" ; $context ; $params ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["session_gate"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$quotaSource</Name></Step>
   <Step enable="True" id="72" name="Exit Loop If"><Calculation><![CDATA[True]]></Calculation></Step>
   <Step enable="True" id="70" name="End If"/>
   <Step enable="True" id="141" name="Set Variable">
@@ -626,7 +627,10 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 		[ "minuteRemaining" ; ~minute ; JSONString ] ;
 		[ "minuteReset" ; ~minuteReset ; JSONNumber ] ;
 		[ "blockedUntil" ; ~until ; JSONNumber ] ;
-		[ "operatorPause" ; ~operator ; JSONBoolean ]
+		[ "operatorPause" ; ~operator ; JSONBoolean ] ;
+		[ "observedAtUnixMs" ; ~now ; JSONNumber ] ;
+		[ "lastHttpStatus" ; $httpStatus ; JSONNumber ] ;
+		[ "responseHeaders" ; JSONDeleteElement ( JSONDeleteElement ( $responseHeaders ; "reason" ) ; "wwwAuthenticate" ) ; JSONObject ]
 	)
 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$$EXACT.API.LIMITS</Name></Step>
   <Step enable="True" id="141" name="Set Variable">
@@ -649,16 +653,7 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
     <Restore state="False"/>
     <Calculation><![CDATA[$httpStatus = 429]]></Calculation>
   </Step>
-  <Step enable="True" id="141" name="Set Variable">
-    <DisableStepCollapsed state="False"/>
-    <Value>
-      <Calculation><![CDATA[Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData )]]></Calculation>
-    </Value>
-    <Repetition>
-      <Calculation><![CDATA[1]]></Calculation>
-    </Repetition>
-    <Name>$r</Name>
-  </Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA["api_response"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$quotaSource</Name></Step>
   <Step enable="True" id="72" name="Exit Loop If">
     <DisableStepCollapsed state="False"/>
     <Calculation><![CDATA[True]]></Calculation>
@@ -803,7 +798,7 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
   </Step>
   <Step enable="True" id="72" name="Exit Loop If">
     <DisableStepCollapsed state="False"/>
-    <Calculation><![CDATA[not IsEmpty ( Error.Get )]]></Calculation>
+    <Calculation><![CDATA[not IsEmpty ( Error.Get ) or not IsEmpty ( $quotaSource )]]></Calculation>
   </Step>
   <Step enable="True" id="89" name="# (comment)">
     <DisableStepCollapsed state="False"/>
@@ -855,6 +850,60 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
     <Restore state="False"/>
     <Text>────────────────────────────────────────</Text>
   </Step>
+  <Step enable="False" id="89" name="# (comment)"><Text>MARK: Explain quota exhaustion</Text></Step>
+  <Step enable="True" id="89" name="# (comment)"><Text>Preserve the distinction between an unsent request and an API rejection. Format snapshots before error creation without clearing the captured native error.</Text></Step>
+  <Step enable="True" id="68" name="If"><Calculation><![CDATA[not IsEmpty ( $quotaSource )]]></Calculation></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Let ( [
+	~limits = If ( JSON.IsValid ( $$EXACT.API.LIMITS ) ; $$EXACT.API.LIMITS ; "{}" ) ;
+	~headers = If ( JSONGetElementType ( ~limits ; "responseHeaders" ) = JSONObject ; JSONGetElement ( ~limits ; "responseHeaders" ) ; "{}" ) ;
+	~now = FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ;
+	~dailyText = Case ( JSONGetElementType ( ~headers ; "rateLimitReset" ) = JSONString ; JSONGetElement ( ~headers ; "rateLimitReset" ) ; "" ) ;
+	~minuteText = Case ( JSONGetElementType ( ~headers ; "rateLimitMinutelyReset" ) = JSONString ; JSONGetElement ( ~headers ; "rateLimitMinutelyReset" ) ; "" ) ;
+	~timeValues = JSONSetElement ( "{}" ;
+		[ "evaluatedAt" ; ~now ; JSONNumber ] ;
+		[ "responseObservedAt" ; Case ( JSONGetElementType ( ~limits ; "observedAtUnixMs" ) = JSONNumber ; JSONGetElement ( ~limits ; "observedAtUnixMs" ) ; 0 ) ; JSONNumber ] ;
+		[ "returnedDailyReset" ; Case ( not IsEmpty ( ~dailyText ) and Exact ( Filter ( ~dailyText ; "0123456789" ) ; ~dailyText ) ; GetAsNumber ( ~dailyText ) ; 0 ) ; JSONNumber ] ;
+		[ "returnedMinuteReset" ; Case ( not IsEmpty ( ~minuteText ) and Exact ( Filter ( ~minuteText ; "0123456789" ) ; ~minuteText ) ; GetAsNumber ( ~minuteText ) ; 0 ) ; JSONNumber ] ;
+		[ "dailyReset" ; GetAsNumber ( JSONGetElement ( ~limits ; "dailyReset" ) ) ; JSONNumber ] ;
+		[ "minuteReset" ; GetAsNumber ( JSONGetElement ( ~limits ; "minuteReset" ) ) ; JSONNumber ] ;
+		[ "blockedUntil" ; GetAsNumber ( JSONGetElement ( ~limits ; "blockedUntil" ) ) ; JSONNumber ]
+	) ;
+	~times = While ( [
+		~keys = JSONListKeys ( ~timeValues ; "" ) ; ~i = 1 ; ~result = "{}" ;
+		~epoch = GetAsNumber ( Timestamp ( Date ( 1 ; 1 ; 1970 ) ; Time ( 0 ; 0 ; 0 ) ) )
+	] ;
+		~i ≤ ValueCount ( ~keys ) ;
+		[
+			~key = GetValue ( ~keys ; ~i ) ;
+			~ms = JSONGetElement ( ~timeValues ; ~key ) ;
+			~timestamp = GetAsTimestamp ( ~epoch + Int ( ~ms / 1000 ) ) ;
+			~utc = Case ( ~ms > 0 and not Exact ( GetAsText ( ~timestamp ) ; "?" ) ;
+				Year ( ~timestamp ) & "-" & Right ( "0" & Month ( ~timestamp ) ; 2 ) & "-" & Right ( "0" & Day ( ~timestamp ) ; 2 ) &
+				"T" & Right ( "0" & Hour ( ~timestamp ) ; 2 ) & ":" & Right ( "0" & Minute ( ~timestamp ) ; 2 ) & ":" & Right ( "0" & Seconds ( ~timestamp ) ; 2 ) &
+				"." & Right ( "00" & Mod ( ~ms ; 1000 ) ; 3 ) & "Z" ; ""
+			) ;
+			~result = JSONSetElement ( ~result ;
+				[ ~key & ".unixMs" ; ~ms ; JSONNumber ] ;
+				[ ~key & ".utc" ; ~utc ; JSONString ]
+			) ;
+			~i = ~i + 1
+		] ;
+		~result
+	)
+] ;
+	JSONSetElement ( $context ;
+		[ "httpStatus" ; If ( Exact ( $quotaSource ; "api_response" ) ; 429 ; 0 ) ; JSONNumber ] ;
+		[ "quota.source" ; $quotaSource ; JSONString ] ;
+		[ "quota.blockReason" ; Case ( Exact ( $quotaSource ; "api_response" ) ; "http_429" ; JSONGetElement ( ~limits ; "operatorPause" ) ; "operator_pause" ; "reset_deadline" ) ; JSONString ] ;
+		[ "quota.requestsSentThisInvocation" ; $attempt ; JSONNumber ] ;
+		[ "quota.responseHeaders" ; ~headers ; JSONObject ] ;
+		[ "quota.lastResponseHttpStatus" ; Case ( JSONGetElementType ( ~limits ; "lastHttpStatus" ) = JSONNumber ; JSONGetElement ( ~limits ; "lastHttpStatus" ) ; 0 ) ; JSONNumber ] ;
+		[ "quota.sessionState" ; JSONDeleteElement ( JSONDeleteElement ( JSONDeleteElement ( ~limits ; "responseHeaders" ) ; "observedAtUnixMs" ) ; "lastHttpStatus" ) ; JSONObject ] ;
+		[ "quota.times" ; ~times ; JSONObject ]
+	)
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$context</Name></Step>
+  <Step enable="True" id="141" name="Set Variable"><Value><Calculation><![CDATA[Error.Safe ( "QUOTA_EXHAUSTED" ; If ( Exact ( $quotaSource ; "api_response" ) ; "Exact returned HTTP 429; quota diagnostics include received headers and effective session limits." ; "Session quota gate blocked the next request; diagnostics include the last observed headers and effective session limits." ) ; "" ; $context ; $params ; $safeChildResponseData )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$r</Name></Step>
+  <Step enable="True" id="70" name="End If"/>
   <Step enable="False" id="89" name="# (comment)">
     <DisableStepCollapsed state="False"/>
     <Restore state="False"/>
