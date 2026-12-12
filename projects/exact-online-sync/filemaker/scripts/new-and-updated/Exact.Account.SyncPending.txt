@@ -42,9 +42,10 @@ Notes:
 	The child logs its own error. Only a critical child failure creates the parent SYNC.BLOCKED error.
 	Critical: unavailable auth/token, HTTP 401/403/502/503/504, uncertain transport, shared configuration/context, or save/commit failure.
 	Ordinary: invalid Code/Name, duplicate lookup, verification mismatch or other record-specific failure.
-	Quota is handled separately through the shared limits object and returns limited, not SYNC.BLOCKED.
+	Quota is handled through the shared limits object or the child quota code/HTTP 429 and returns limited, not SYNC.BLOCKED.
 	$$EXACT.API.LIMITS belongs to this Server session and is returned for reporting.
 History:
+	BGK 2026-12-12 - Stop immediately as limited on child quota rejection, including the last record.
 	BGK 2026-12-11 - Account writes, verification and session quota handling; static validation only.” ]
 
 Allow User Abort [ Off ]
@@ -101,6 +102,11 @@ Loop
         If [ not Response.IsOK ]
             # Count the failed record. Stop for shared/systemic failures; continue for ordinary record errors.
             Set Variable [ $failed ; Value: $failed + 1 ]
+            # A quota rejection stops this batch even if no global deadline is available. Count this failed child once.
+            If [ Exact ( JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ; "QUOTA_EXHAUSTED" ) or JSONGetElement ( Response.GetError ; "context.httpStatus" ) = 429 ]
+                Set Variable [ $outcome ; Value: "limited" ]
+                Exit Loop If [ True ]
+            End If
             If [ Let ( [
 	~recordCode = Response.GetErrorCode ;
 	~apiCode = JSONGetElement ( Response.GetError ; "context.childErrorCode" ) ;

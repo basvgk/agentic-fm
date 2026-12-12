@@ -20,6 +20,7 @@ PURPOSE: Starts Exact Online browser consent from the active FileMaker Pro sessi
 	Notes
 			- The pending state is a single-use session string without a local expiry. The callback commits authorization separately.
 	History
+			- BGK 2026-12-12 - Keep native errors in framework error.fmError; remove native-code copies from context.
 			- BGK 2026-12-03 - Generate and store the pending browser attempt; simplified 2026-12-06” ]
 Allow User Abort [ Off ]
 Set Error Capture [ On ]
@@ -48,7 +49,7 @@ Loop
     
     # ────────────────────────────────────────
     // # MARK: Open browser consent
-    # Pass the state through the provider URL. If launch fails, clear the session attempt and log only the numeric native error.
+    # Pass the state through the provider URL. If launch fails, clear the session attempt; Error.Safe includes the captured native error in error.fmError.
     Set Variable [ $url ; Value: "https://start.exactonline.nl/api/oauth2/auth?response_type=code" &
 "&client_id=" & GetAsURLEncoded ( $clientId ) &
 "&redirect_uri=" & Substitute ( GetAsURLEncoded ( OauthRedirectUri ) ; ":" ; "%3A" ) &
@@ -56,7 +57,6 @@ Loop
     Open URL [ With dialog: Off ; In external browser ; $url ]
     If [ FMError.Set ]
         Set Variable [ $$EXACT.OAUTH.PENDING ; Value: "" ]
-        Set Variable [ $context ; Value: JSONSetElement ( "{}" ; "nativeCode" ; FMError.GetCode ; JSONNumber ) ]
         Set Variable [ $r ; Value: Error.Safe ( "BROWSER_OPEN_FAILED" ; "FileMaker could not open the Exact authorization URL." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If

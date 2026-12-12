@@ -37,9 +37,11 @@ PURPOSE: Session quota gate and authenticated Exact HTTP worker: obtain a cached
 
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
+			- Final HTTP 429 is QUOTA_EXHAUSTED even with native error 10.
 			- HTTP 204 with native error 10 is expected No Content; return it for caller GET verification.
 	Notes: $$EXACT.API.LIMITS is plaintext, session-scoped; all deadlines are UTC Unix milliseconds.
 	History
+			- BGK 2026-12-12 - Classify final HTTP 429 before transport uncertainty; retain the captured native error in error.fmError.
 			- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.” ]
 Allow User Abort [ Off ]
 Set Error Capture [ On ]
@@ -142,18 +144,15 @@ PatternCount ( $path ; "?" ) or PatternCount ( $path ; "#" ) or PatternCount ( $
         End If
         Set Variable [ $headers ; Value: "" ]
         Set Variable [ $tokenBody ; Value: "" ]
-        Set Variable [ $nativeCode ; Value: 0 ]
         Set Variable [ $httpOptions ; Value: "--request " & $method & " --connect-timeout 10 --max-time 30" &
 " --header " & Quote ( "Authorization: Bearer " & $accessToken ) &
 " --header " & Quote ( "Accept: application/json" ) &
 If ( $method = "POST" ; " --header " & Quote ( "Prefer: return=representation" ) ; "" ) &
 If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json" ) & " --data-binary @$requestBody" ; "" ) &
 " --dump-header $headers" ]
-        # Capture FileMaker’s native status immediately. Strip detailed errors so bearer headers and the request body cannot enter logs.
+        # Capture the native error immediately through FMError.Set; retain it for Error.Safe to include as error.fmError.
         Insert from URL [ Select ; With dialog: Off ; Target: $tokenBody ; $tokenUrl ; Verify SSL Certificates ; cURL options: $httpOptions ]
-        If [ FMError.Set ]
-            Set Variable [ $nativeCode ; Value: FMError.GetCode ]
-        End If
+        Set Variable [ $r ; Value: FMError.Set ]
         Set Variable [ $normalizedHeaders ; Value: Substitute ( $headers ; [ Char ( 13 ) & Char ( 10 ) ; ¶ ] ; [ Char ( 10 ) ; ¶ ] ) ]
         Set Variable [ $finalHeaders ; Value: While (
 	[ ~lineNo = ValueCount ( $normalizedHeaders ) ; ~start = 0 ] ;
@@ -220,18 +219,19 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 		[ "operatorPause" ; ~operator ; JSONBoolean ]
 	)
 ) ]
-        Set Variable [ $context ; Value: JSONSetElement ( $context ;
-	[ "httpStatus" ; $httpStatus ; JSONNumber ] ;
-	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
-) ]
-        Set Variable [ $r ; Value: FMError.Clear ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; $httpStatus ; JSONNumber ) ]
+        # A final HTTP 429 confirms quota rejection even when FileMaker reports native error 10. Return a quota error and stop the batch. Neither refresh nor retry here.
+        If [ $httpStatus = 429 ]
+            Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
         # No final status or an unexplained transport error leaves the request unconfirmed. Stop and reconcile writes before retrying.
         # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
         # FileMaker may return native 10 for an empty HTTP 204 response. This confirms No Content; the caller still verifies the account by GET.
         If [ $httpStatus < 200 or $httpStatus > 599 or
-	( $nativeCode ≠ 0 and not (
-		( $nativeCode = 1627 and $httpStatus = 401 )
-		or ( $nativeCode = 10 and $httpStatus = 204 )
+	( FMError.GetCode ≠ 0 and not (
+		( FMError.GetCode = 1627 and $httpStatus = 401 )
+		or ( FMError.GetCode = 10 and $httpStatus = 204 )
 	) ) ]
             Set Variable [ $r ; Value: Error.Safe ( "HTTP_UNCERTAIN" ; "The API request did not complete with a confirmed response. Reconcile any write before retrying." ; "" ; $context ; $params ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
@@ -250,9 +250,13 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
                 Exit Loop If [ True ]
             End If
             # On the next pass, EnsureToken reloads the record and uses a newer bearer token or runs one refresh.
+            # Authentication recovery handles this native error; clear it before the next child call.
+            Set Variable [ $r ; Value: FMError.Clear ]
             Set Variable [ $tokenPayload ; Value: JSONSetElement ( "{}" ; "rejectedAccessToken" ; $accessToken ; JSONString ) ]
             # // Else
         Else
+            # Accepted HTTP response, including empty 204/native 10: no application error remains.
+            Set Variable [ $r ; Value: FMError.Clear ]
             Exit Loop If [ True ]
         End If
     End Loop
@@ -261,11 +265,6 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
     # ────────────────────────────────────────
     // # MARK: Return the confirmed HTTP response
     # Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; the session global retains the reset deadline.
-    # HTTP 429 means Exact is limiting requests. Return a quota error and stop the batch. Neither refresh nor retry here.
-    If [ $httpStatus = 429 ]
-        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     # Return the HTTP status and body as received. The endpoint caller decides which status and body confirm success.
     Set Variable [ $data ; Value: JSONSetElement ( "{}" ; [ "httpStatus" ; $httpStatus ; JSONNumber ] ; [ "body" ; $tokenBody ; If ( JSON.IsValid ( $tokenBody ) ; JSONRaw ; JSONString ) ] ; [ "headers" ; $responseHeaders ; JSONObject ] ; [ "transportError" ; "" ; JSONString ] ) ]
     Exit Loop If [ True ]

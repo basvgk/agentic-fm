@@ -42,6 +42,7 @@ PURPOSE: Private shared token POST and save for ExchangeCode and RefreshToken.
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
 	History
+			- BGK 2026-12-12 - Keep native errors in framework error.fmError; remove native-code copies from context.
 			- BGK 2026-12-06 - Separate cache, refresh and initial token exchange.” ]
 Allow User Abort [ Off ]
 Set Error Capture [ On ]
@@ -167,14 +168,11 @@ Case (
 " --header " & Quote ( "Content-Type: application/x-www-form-urlencoded" ) &
 " --header " & Quote ( "Accept: application/json" ) &
 " --data-binary @$form --dump-header $headers" ]
-    Set Variable [ $nativeCode ; Value: 0 ]
     Set Variable [ $headers ; Value:  ]
-    # Capture transport status immediately. Retain the numeric native code only because error details can include sensitive HTTP data.
+    # Capture the native error immediately through FMError.Set; Error.Safe includes it as error.fmError without copying it into context.
     Set Variable [ $$EXACT.OAUTH.REAUTHORIZE ; Value: True ]
     Insert from URL [ Select ; With dialog: Off ; Target: $tokenBody ; $tokenUrl ; Verify SSL Certificates ; cURL options: $httpOptions ]
-    If [ FMError.Set ]
-        Set Variable [ $nativeCode ; Value: FMError.GetCode ]
-    End If
+    Set Variable [ $r ; Value: FMError.Set ]
     Set Variable [ $receivedAtMs ; Value: FileMakerToUnixMs ( Get ( CurrentTimeUTCMilliseconds ) ) ]
     Set Variable [ $normalizedHeaders ; Value: Substitute ( $headers ; [ Char ( 13 ) & Char ( 10 ) ; ¶ ] ; [ Char ( 10 ) ; ¶ ] ) ]
     Set Variable [ $finalHeaders ; Value: While (
@@ -195,16 +193,13 @@ Case (
 	GetAsNumber ( $statusText ) ;
 	0
 ) ]
-    Set Variable [ $context ; Value: JSONSetElement ( $context ;
-	[ "httpStatus" ; $httpStatus ; JSONNumber ] ;
-	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
-) ]
+    Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; $httpStatus ; JSONNumber ) ]
     Set Variable [ $oauthError ; Value: Lower ( JSONGetElement ( $tokenBody ; "error" ) ) ]
     Set Variable [ $oauthErrorDescription ; Value: JSONGetElement ( $tokenBody ; "error_description" ) ]
     # No final HTTP status or an unexplained FileMaker transport error leaves the token POST outcome uncertain. Stop without repeating it.
     # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
     If [ $httpStatus < 200 or $httpStatus > 599 or
-( $nativeCode ≠ 0 and not ( $nativeCode = 1627 and $httpStatus = 401 ) ) ]
+( FMError.GetCode ≠ 0 and not ( FMError.GetCode = 1627 and $httpStatus = 401 ) ) ]
         Set Variable [ $r ; Value: Error.Safe ( "TOKEN_OPERATION_UNCERTAIN" ; "The Exact token request did not complete with a confirmed response." ; "Exact Online token renewal could not be confirmed. Start authorization again." ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
