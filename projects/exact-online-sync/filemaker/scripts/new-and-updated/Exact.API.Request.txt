@@ -37,9 +37,11 @@ PURPOSE: Session quota gate and authenticated Exact HTTP worker: obtain a cached
 
 	Notes
 			- Plaintext parameters/results: sanitize snapshots before logging.
+			- Final HTTP 429 is QUOTA_EXHAUSTED even with native error 10.
 			- HTTP 204 with native error 10 is expected No Content; return it for caller GET verification.
 	Notes: $$EXACT.API.LIMITS is plaintext, session-scoped; all deadlines are UTC Unix milliseconds.
 	History
+			- BGK 2026-12-12 - Classify final HTTP 429 before transport uncertainty; retain safe native diagnostics.
 			- BGK 2026-12-06 - Session cache, direct bindings and safe error snapshots.” ]
 Allow User Abort [ Off ]
 Set Error Capture [ On ]
@@ -225,6 +227,11 @@ If ( $method ≠ "GET" ; " --header " & Quote ( "Content-Type: application/json"
 	[ "nativeCode" ; GetAsNumber ( $nativeCode ) ; JSONNumber ]
 ) ]
         Set Variable [ $r ; Value: FMError.Clear ]
+        # A final HTTP 429 confirms quota rejection even when FileMaker reports native error 10. Return a quota error and stop the batch. Neither refresh nor retry here.
+        If [ $httpStatus = 429 ]
+            Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData ) ]
+            Exit Loop If [ True ]
+        End If
         # No final status or an unexplained transport error leaves the request unconfirmed. Stop and reconcile writes before retrying.
         # Without --show-error, FileMaker reports native error 1627 for HTTP 401. With confirmed HTTP 401, classify the response below.
         # FileMaker may return native 10 for an empty HTTP 204 response. This confirms No Content; the caller still verifies the account by GET.
@@ -261,11 +268,6 @@ and Exact ( Lower ( JSONGetElement ( $responseHeaders ; "wwwAuthenticate" ) ) ; 
     # ────────────────────────────────────────
     // # MARK: Return the confirmed HTTP response
     # Callers validate endpoint status/body and perform write verification. Quota exhaustion stops this call; the session global retains the reset deadline.
-    # HTTP 429 means Exact is limiting requests. Return a quota error and stop the batch. Neither refresh nor retry here.
-    If [ $httpStatus = 429 ]
-        Set Variable [ $r ; Value: Error.Safe ( "QUOTA_EXHAUSTED" ; "Exact quota exhausted; the session global blocks further calls until reset or operator review." ; "" ; $context ; $params; $safeChildResponseData ) ]
-        Exit Loop If [ True ]
-    End If
     # Return the HTTP status and body as received. The endpoint caller decides which status and body confirm success.
     Set Variable [ $data ; Value: JSONSetElement ( "{}" ; [ "httpStatus" ; $httpStatus ; JSONNumber ] ; [ "body" ; $tokenBody ; If ( JSON.IsValid ( $tokenBody ) ; JSONRaw ; JSONString ) ] ; [ "headers" ; $responseHeaders ; JSONObject ] ; [ "transportError" ; "" ; JSONString ] ) ]
     Exit Loop If [ True ]

@@ -46,6 +46,7 @@ Notes:
 	On a handled uncertain POST, save CHECK_CREATE; known candidate UUID is saved at final commit.
 	No durable pre-POST guard: a crash or failed final commit after POST needs manual reconciliation.
 History:
+	BGK 2026-12-12 - Preserve API error HTTP status and native code at all three request boundaries.
 	BGK 2026-12-11 - Verify POST directly from its returned account; GET only after PUT. FileMaker retest pending.
 ” ]
 
@@ -126,7 +127,11 @@ Loop
         Set Variable [ $safeChildResponseData ; Value: JSONSetElement ( "{}" ; "httpStatus" ; Case ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONGetElement ( $http ; "httpStatus" ) ; 0 ) ; JSONNumber ) ]
         Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; JSONGetElement ( $safeChildResponseData ; "httpStatus" ) ; JSONNumber ) ]
         If [ not Response.IsOK ]
-            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $context ; Value: JSONSetElement ( $context ;
+	[ "childErrorCode" ; Response.GetErrorCode ; JSONString ] ;
+	[ "httpStatus" ; Case ( JSONGetElementType ( Response.GetError ; "context.httpStatus" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.httpStatus" ) ; 0 ) ; JSONNumber ] ;
+	[ "nativeCode" ; Case ( JSONGetElementType ( Response.GetError ; "context.nativeCode" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.nativeCode" ) ; 0 ) ; JSONNumber ]
+) ]
             Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If
@@ -168,7 +173,11 @@ Loop
         If [ $method = "POST" and Exact ( Response.GetErrorCode ; "HTTP_UNCERTAIN" ) ]
             Set Variable [ $status ; Value: "CHECK_CREATE" ]
         End If
-        Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+        Set Variable [ $context ; Value: JSONSetElement ( $context ;
+	[ "childErrorCode" ; Response.GetErrorCode ; JSONString ] ;
+	[ "httpStatus" ; Case ( JSONGetElementType ( Response.GetError ; "context.httpStatus" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.httpStatus" ) ; 0 ) ; JSONNumber ] ;
+	[ "nativeCode" ; Case ( JSONGetElementType ( Response.GetError ; "context.nativeCode" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.nativeCode" ) ; 0 ) ; JSONNumber ]
+) ]
         Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
         Exit Loop If [ True ]
     End If
@@ -206,7 +215,11 @@ Loop
         Set Variable [ $safeChildResponseData ; Value: JSONSetElement ( "{}" ; "httpStatus" ; Case ( JSONGetElementType ( $http ; "httpStatus" ) = JSONNumber ; JSONGetElement ( $http ; "httpStatus" ) ; 0 ) ; JSONNumber ) ]
         Set Variable [ $context ; Value: JSONSetElement ( $context ; "httpStatus" ; JSONGetElement ( $safeChildResponseData ; "httpStatus" ) ; JSONNumber ) ]
         If [ not Response.IsOK ]
-            Set Variable [ $context ; Value: JSONSetElement ( $context ; "childErrorCode" ; Response.GetErrorCode ; JSONString ) ]
+            Set Variable [ $context ; Value: JSONSetElement ( $context ;
+	[ "childErrorCode" ; Response.GetErrorCode ; JSONString ] ;
+	[ "httpStatus" ; Case ( JSONGetElementType ( Response.GetError ; "context.httpStatus" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.httpStatus" ) ; 0 ) ; JSONNumber ] ;
+	[ "nativeCode" ; Case ( JSONGetElementType ( Response.GetError ; "context.nativeCode" ) = JSONNumber ; JSONGetElement ( Response.GetError ; "context.nativeCode" ) ; 0 ) ; JSONNumber ]
+) ]
             Set Variable [ $r ; Value: Error.Safe ( "API.REQUEST_FAILED" ; "Exact request failed; inspect the child error." ; "" ; $context ; $safeParameter ; $safeChildResponseData ) ]
             Exit Loop If [ True ]
         End If

@@ -1,5 +1,21 @@
 # Install the Exact scripts
 
+## HTTP 429 correction — 12 December 2026
+
+Replace the complete steps in these three existing scripts, preserving/reselecting
+their field, layout and script bindings:
+
+1. **Exact.API.Request** — [XML](new-and-updated/Exact.API.Request.xml), [HR](new-and-updated/Exact.API.Request.txt).
+2. **Exact.Account.Sync** — [XML](new-and-updated/Exact.Account.Sync.xml), [HR](new-and-updated/Exact.Account.Sync.txt).
+3. **Exact.Account.SyncPending** — [XML](new-and-updated/Exact.Account.SyncPending.xml), [HR](new-and-updated/Exact.Account.SyncPending.txt).
+
+This correction uses the existing custom functions and session quota state.
+Run LIMIT-06 through LIMIT-09 and BATCH-11 below the
+[quota acceptance cases](../tests/TEST_CASES.md#account-write-and-quota-acceptance--11-december-2026)
+in a test copy before resuming the batch. Installation and FileMaker execution of
+this correction remain pending. A previously saved CHECK_CREATE caused by the
+old HTTP_UNCERTAIN classification still requires reconciliation before clearing.
+
 ## Install account writes and the server batch
 
 11 December 2026: complete scripts are supplied for review; installation and

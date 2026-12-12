@@ -305,6 +305,10 @@ Execute the SYNC cases above and these quota/batch cases:
 | LIMIT-03 | Same-session deadline elapses. | A later invocation may request again; fresh response updates observations. | Pending |
 | LIMIT-04 | First 401 carries exhausted quota. | Capture quota before auth recovery and block a second token/REST attempt. | Pending |
 | LIMIT-05 | New Server session. | Previous global is not inherited; first response learns quota. Runs stay serial. | Pending |
+| LIMIT-06 | In a test copy, inject final HTTP 429 with nativeCode 10 immediately after the HTTP step's FMError.Set capture. Repeat with nativeCode 0 and 1627, for GET, POST and PUT. | Worker returns ok=false/code=QUOTA_EXHAUSTED, context.httpStatus=429 and the captured nativeCode. Session limits are updated before exit. No refresh or replay; rejected POST is not classified HTTP_UNCERTAIN or marked CHECK_CREATE solely for this rejection. | Pending FileMaker run |
+| LIMIT-07 | Repeat LIMIT-06 with future daily reset, minute zero without reset, and absent quota headers. | Existing deadline/minute fallback/operatorPause rules apply respectively. Further requests are blocked in the same session until deadline or operator review. | Pending FileMaker run |
+| LIMIT-08 | Inject worker QUOTA_EXHAUSTED with context.httpStatus=429/nativeCode=10 and empty data at each of Sync's lookup, write and PUT-verification calls. | Sync returns API.REQUEST_FAILED with context.childErrorCode=QUOTA_EXHAUSTED, httpStatus=429 and nativeCode=10. Releases lock; keeps previous verified hash/time. A successful PUT whose verification is limited saves FAILED. | Pending FileMaker run |
+| LIMIT-09 | Inject nativeCode=10 with final HTTP 204, then 200; test missing status, and the existing observed 401 authentication signature with nativeCode=1627. | 204 remains accepted for caller verification; 200/native 10 and missing status remain HTTP_UNCERTAIN. The observed 401 still permits at most one authentication recovery/retry, subject to quota. | Pending FileMaker run |
 | BATCH-01 | Several due records with the first/middle/last customer locked in another client. | Process the other records; complete successfully with accurate processed/locked counts. No HTTP or status write for locked rows. | Pending |
 | BATCH-02 | Unlock one of those records and invoke the parent again. | Tag remains 1 until verified; the next find includes it and it can now sync. | Pending |
 | BATCH-03 | Ordinary customer errors among successful/locked records (invalid Code/Name, duplicate code, verification mismatch). | Continue through every selected record. Parent returns ok=true/outcome=complete with accurate counts; do not turn these into parent errors. | Pending |
@@ -315,6 +319,21 @@ Execute the SYNC cases above and these quota/batch cases:
 | BATCH-08 | Mock worker TOKEN_RESULT_INVALID/HTTP_UNCERTAIN, or HTTP 401/403/502/503/504. | Critical classification stops before invoking the next child; preserved code/status identify the cause. | Pending |
 | BATCH-09 | Missing payment/VAT configuration, wrong context or failed result/metadata save/commit. | Stop after the first child with SYNC.BLOCKED. No later Exact write is attempted. | Pending |
 | BATCH-10 | Ordinary Exact customer validation returns HTTP 500. | Count the failed record and continue; do not treat every HTTP 500 as global service unavailability. | Pending |
+| BATCH-11 | Return the LIMIT-08 child error on first, middle and last selected record. Also simulate QUOTA_EXHAUSTED with status 0 and no blocked global, then HTTP 429 with a legacy HTTP_UNCERTAIN child code. | Immediately stop with ok=true/outcome=limited, accumulated processed/locked counts and failed incremented once for the rejected child. No next child call/navigation, no parent SYNC.BLOCKED, no automatic retry. Explicit code/status handling works without relying on the next iteration or global deadline. | Pending FileMaker run |
+
+12 December 2026 offline verification of the HTTP 429 correction: FMLint reports
+no errors for all three changed XML scripts; warnings concern existing custom
+function recognition, documentation and export structure. Nine status/native-code
+combinations and six batch code/status combinations passed by evaluating the
+relevant XML guard expressions outside FileMaker. XML inspection confirmed quota
+classification precedes transport uncertainty, immediate Response.Capture at all
+three API calls, propagation of child code/status/native diagnostics, and immediate
+batch-loop exit after counting a quota-rejected child. Changed calculations agree
+between HR and XML. These checks do not execute FileMaker, HTTP or record commits;
+the FileMaker cases above remain pending.
+
+| ID | Setup/action | Expected result | Actual result / pass-fail / run date |
+|---|---|---|---|
 | STATUS-01 | Verified update/create. | Entire exact_lastSyncResult field equals OK, with no JSON wrapper or extra text. | Pending |
 | STATUS-02 | Handled validation/API failure. | Entire field equals FAILED; hash/time unchanged; details are in the framework log. | Pending |
 | STATUS-03 | Uncertain/unverified create; invoke again. | Entire field equals CHECK_CREATE. A known candidate UUID is retained. The next invocation makes no HTTP and requests reconciliation. | Pending |

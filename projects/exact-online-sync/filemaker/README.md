@@ -32,6 +32,15 @@ account script must still GET and verify the stored values before saving OK/hash
 [Claris Insert from URL notes](https://help.claris.com/en/pro-help/content/insert-from-url.html)
 explain that native error 10 can occur when the expected response has no content.
 
+A parsed final HTTP 429 takes precedence over the generic native-error check,
+including the observed `httpStatus=429, nativeCode=10`. The worker updates session
+quota state and returns `QUOTA_EXHAUSTED` without authentication recovery or replay.
+`Exact.Account.Sync` preserves the API error code, HTTP status and native code in
+its own error context at lookup, write and verification boundaries. `SyncPending`
+recognizes the child quota code or HTTP 429 immediately and returns
+`ok=true, data.outcome="limited"`, including on the last selected record. The
+quota-rejected child counts once in `failed`; no next customer is invoked.
+
 ## Sync one customer
 
 Run the account scripts from table occurrence `T02_KLANTEN` and use `T02_KLANTEN::id` as the permanent CRM key. The parent selects work with `tag_exact_outOfSync=1`. The child does not check the tag: it locks and sends every record the caller supplies. Validate the code, mandatory Name and configuration locally. Send only the mapped CRM values to division `2611356`. Code changes, DELETE, writing Exact master data back to CRM, webhooks, middleware and new framework layers are outside scope.
